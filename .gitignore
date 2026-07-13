@@ -1,3 +1,22 @@
+# Allowlist strategy: ignore everything in ~/.claude by default, then track only
+# the harness/config files we intentionally version. This keeps session
+# transcripts, history, caches, plugins, and credentials out of git by design.
+/*
+
+# --- Tracked: harness & config ---
+!/.gitignore
+!/settings.json
+!/CLAUDE.md
+!/agents/
+!/commands/
+!/skills/
+!/scripts/
+!/hooks/
+!/templates/
+
+# Local machine-specific overrides stay untracked even if placed in a tracked dir.
+settings.local.json
+
 # Logs
 logs
 *.log
