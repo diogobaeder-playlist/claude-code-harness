@@ -236,7 +236,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       stage: "sprint-planning",
       phase: "—",
       task: "—",
-      nextAction: "Review sprint plan (G1), then plan the first phase in planner",
+      nextAction: "Review the sprint plan (G1), then plan the first phase",
       completed: [],
       inProgress: [`${cur.dir} — sprint-planning`],
       upcoming: phaseOutline,
@@ -257,7 +257,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       phase: curPhase.dir,
       task: "—",
       nextAction:
-        "Review phase plan + Behavior outline (G2), then Tab to build",
+        "Review the phase plan and Behavior outline (G2), then start the build run",
       completed: [],
       inProgress: [`${cur.dir}/${curPhase.dir} — phase-planning`],
       upcoming: taskOutline,
@@ -282,7 +282,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
   // ── current task not yet closed ──
   if (tVerdict === "REWORK") {
     return finish("rework", curTask.dir,
-      "Task REWORK — Tab to build (or maintain) to address it", []);
+      "Task REWORK — address it in a build (or maintain) run", []);
   }
   if (tVerdict === "APPROVE WITH FIXES" && hasOpenFixList(curTask.taskMd)) {
     return finish("post-review-fixes", curTask.dir,
@@ -297,15 +297,15 @@ export function deriveProject(input: ProjectInput): StatusModel {
           "Validator checklist green — awaiting task review", []);
       }
       return finish("validation", curTask.dir,
-        "Drive the validator checklist green (infra-builder)", []);
+        "Drive the validator checklist green", []);
     }
     // tdd or unset
     if (curTask.scenariosMd === undefined) {
       const stage: Stage = type === "tdd" ? "scenarios-design" : "task-planning";
       const next =
         type === "tdd"
-          ? "Design scenarios for the current task (build)"
-          : "Finish planning the current task (build)";
+          ? "Design scenarios for the current task"
+          : "Finish planning the current task";
       return finish(stage, curTask.dir, next, []);
     }
     const sc = countCheckboxes(curTask.scenariosMd);
@@ -330,7 +330,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
   const remainingPhases = phaseOutline.slice(cur.phases.length);
   if (pVerdict === "REWORK") {
     return finish("rework", curTask.dir,
-      "Phase REWORK — Tab to build (or maintain) to address it", []);
+      "Phase REWORK — address it in a build (or maintain) run", []);
   }
   if (pVerdict === "APPROVE WITH FIXES" && hasOpenFixList(curPhase.phaseMd)) {
     return finish("post-review-fixes", curTask.dir,
@@ -343,7 +343,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
         stage: "sprint-complete",
         phase: curPhase.dir,
         task: curTask.dir,
-        nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} in planner (see roadmap.md)`,
+        nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} (see roadmap.md)`,
         completed: completedTasks,
         inProgress: [],
         upcoming: [],
@@ -355,7 +355,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       phase: curPhase.dir,
       task: curTask.dir,
       nextAction:
-        "Review phase outcome (G3), then Tab to planner for the next phase",
+        "Review the phase outcome (G3), then plan the next phase",
       completed: completedTasks,
       inProgress: [`${cur.dir}/${curPhase.dir} — phase-review (done)`],
       upcoming: remainingPhases,
@@ -364,7 +364,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
 
   // Tasks all done but phase review not yet written.
   return finish("phase-review", curTask.dir,
-    "All tasks closed — run/await the phase review (build)", remainingPhases);
+    "All tasks closed — run/await the phase review", remainingPhases);
 }
 
 // ── STATUS.md rendering ──────────────────────────────────────────────────
