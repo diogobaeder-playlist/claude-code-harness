@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bun ~/.claude/scripts/status.ts:*)",
+      "Bash(bun ~/.claude/scripts/tick.ts:*)",
+      "Bash(bun ~/.claude/scripts/scaffold-ai-assistance.ts:*)"
+    ]
+  }
+}
