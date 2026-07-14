@@ -118,16 +118,26 @@ export function docStatus(md: string): DocStatus {
 
 export type Verdict = "APPROVE" | "APPROVE WITH FIXES" | "REWORK" | null;
 
-/** Find the review verdict inside a named section (order-sensitive). */
+/**
+ * Find the *effective* review verdict at/after a named heading. Scans from the
+ * heading to end-of-file (not just the bounded section) and returns the LAST
+ * verdict token in document order — so a re-review verdict appended after a tidy
+ * pass wins over the original, even when an intervening `## Fix-list` heading (or
+ * the words inside it) would otherwise shadow it. Returns null if none present
+ * (e.g. a blank template section).
+ */
 export function verdict(md: string, heading: string): Verdict {
-  const body = section(md, heading);
-  if (!body.trim()) return null;
-  const upper = body.toUpperCase();
-  // A blank template section carries none of these words.
-  if (upper.includes("REWORK")) return "REWORK";
-  if (upper.includes("APPROVE WITH FIXES")) return "APPROVE WITH FIXES";
-  if (/\bAPPROVE\b/.test(upper)) return "APPROVE";
-  return null;
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = md.search(new RegExp(`^##\\s+${escaped}\\s*$`, "mi"));
+  if (start === -1) return null;
+  const region = md.slice(start);
+  // Order in the alternation matters: the multi-word verdict must precede the
+  // bare word so "APPROVE WITH FIXES" is never classified as "APPROVE".
+  const re = /\b(REWORK|APPROVE WITH FIXES|APPROVE)\b/g;
+  let last: string | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(region)) !== null) last = m[1];
+  return (last as Verdict) ?? null;
 }
 
 /** True when a `## Fix-list (verdict: APPROVE WITH FIXES)` has ≥1 unchecked item. */

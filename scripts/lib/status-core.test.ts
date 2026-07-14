@@ -85,6 +85,25 @@ describe("parse helpers", () => {
     expect(verdict("## R\nVerdict\nAPPROVE", "R")).toBe("APPROVE");
     expect(verdict("## R\n(Filled by reviewer.)", "R")).toBeNull();
   });
+  test("verdict takes the LAST token across a re-review after tidy", () => {
+    // Original APPROVE WITH FIXES + a `## Fix-list` heading, then a re-review APPROVE
+    // that lands after the fix-list heading. Effective verdict is the final APPROVE.
+    const md = [
+      "## Phase review notes",
+      "### Verdict",
+      "APPROVE WITH FIXES",
+      "## Fix-list (verdict: APPROVE WITH FIXES)",
+      "- [x] a.ts:1 — fix",
+      "### Re-review after tidy",
+      "### Verdict (re-review)",
+      "APPROVE",
+    ].join("\n");
+    expect(verdict(md, "Phase review notes")).toBe("APPROVE");
+  });
+  test("verdict ignores tokens before the heading", () => {
+    const md = "## Behavior outline\nsystem should APPROVE transfers\n## Task review notes\nVerdict\nREWORK";
+    expect(verdict(md, "Task review notes")).toBe("REWORK");
+  });
   test("hasOpenFixList detects unchecked items only", () => {
     expect(hasOpenFixList("## Fix-list (verdict: APPROVE WITH FIXES)\n- [ ] a.ts:1 — fix")).toBe(true);
     expect(hasOpenFixList("## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix")).toBe(false);

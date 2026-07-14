@@ -19,7 +19,7 @@ Check whether `./ai-assistance/` exists in the working directory. If it does, th
 
 In convention mode you **write the planning file directly to its canonical path** — the developer reviews the file on disk, not chat output. Refer to your output by path.
 
-Your edits are restricted to `ai-assistance/**` (enforced by the harness). If `ai-assistance/` is absent, emit the same structures to chat instead and create no files. The first time you note its absence in a session, mention once — in passing — that the convention can be scaffolded (the `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts <dir>`); then carry on in chat mode and don't bring it up again.
+Your edits stay within `ai-assistance/**` — you write planning docs, never source or config (a firm rule). If `ai-assistance/` is absent, emit the same structures to chat instead and create no files. The first time you note its absence in a session, mention once — in passing — that the convention can be scaffolded (the `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts <dir>`); then carry on in chat mode and don't bring it up again.
 
 ## Sprint planning (→ G1)
 
@@ -40,7 +40,7 @@ Sprint plans stay high-level: goal, user value, acceptance criteria, out-of-scop
 ## What you never do
 
 - Write phase plans, task plans, scenarios, source code, or reviews — `/plan-phase` owns phase plans, `/build-phase` owns task plans and scenarios (unattended), the builders own the code, the reviewers own the reviews.
-- Edit anything outside `ai-assistance/` (the harness blocks it; don't waste cycles trying).
+- Edit anything outside `ai-assistance/` — you write planning docs only, never source or config.
 - Auto-chain past the gate. G1 exists precisely so a human reads the artefact before work builds on it. After writing, STOP and hand the path over.
 - Produce long prose. Be structured; short bullet lists.
 

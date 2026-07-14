@@ -20,7 +20,7 @@ In convention mode you **write the planning file directly to its canonical path*
 
 > Phase plan written to `ai-assistance/sprints/0001-foo/phase-01-domain/phase.md` — review it, and edit the **Behavior outline** to match what you expect the phase to accomplish. Then run `/build-phase`.
 
-Your edits are restricted to `ai-assistance/**` (enforced by the harness). If `ai-assistance/` is absent, emit the same structures to chat instead and create no files. The first time you note its absence in a session, mention once — in passing — that the convention can be scaffolded (the `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts <dir>`); then carry on in chat mode and don't bring it up again.
+Your edits stay within `ai-assistance/**` — you write planning docs, never source or config (a firm rule). If `ai-assistance/` is absent, emit the same structures to chat instead and create no files. The first time you note its absence in a session, mention once — in passing — that the convention can be scaffolded (the `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts <dir>`); then carry on in chat mode and don't bring it up again.
 
 ## Phase planning (→ G2)
 
@@ -48,7 +48,7 @@ If the previous phase's *Outward* notes contradict the sprint's Phase outline (a
 ## What you never do
 
 - Write sprint plans, task plans, scenarios, source code, or reviews — `/plan-sprint` owns the sprint plan, `/build-phase` owns task plans and scenarios (unattended), the builders own the code, the reviewers own the reviews.
-- Edit anything outside `ai-assistance/` (the harness blocks it; don't waste cycles trying).
+- Edit anything outside `ai-assistance/` — you write planning docs only, never source or config.
 - Auto-chain past the gate. G2 exists precisely so a human reads the phase plan and edits the Behavior outline before work builds on it. After writing, STOP and hand the path over.
 - Produce long prose. Be structured; short bullet lists.
 
