@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   countCheckboxes,
   deriveProject,
+  doneWhenProgress,
   hasOpenFixList,
   parseOutline,
   reconcileCounter,
@@ -104,10 +105,52 @@ describe("parse helpers", () => {
     const md = "## Behavior outline\nsystem should APPROVE transfers\n## Task review notes\nVerdict\nREWORK";
     expect(verdict(md, "Task review notes")).toBe("REWORK");
   });
+  test("verdict ignores tokens buried in prose or fix-list items", () => {
+    const md = [
+      "## Task review notes",
+      "Verdict",
+      "APPROVE WITH FIXES",
+      "## Fix-list (verdict: APPROVE WITH FIXES)",
+      "- [ ] a.ts:1 — REWORK the naming of approveFlow()",
+      "- [ ] b.ts:2 — this should APPROVE faster",
+    ].join("\n");
+    expect(verdict(md, "Task review notes")).toBe("APPROVE WITH FIXES");
+  });
+  test("verdict accepts a labelled 'Verdict: <token>' line", () => {
+    expect(verdict("## R\nVerdict: APPROVE", "R")).toBe("APPROVE");
+  });
+  test("verdict tolerates trailing punctuation", () => {
+    expect(verdict("## R\nVerdict\nAPPROVE.", "R")).toBe("APPROVE");
+  });
+  test("verdict treats template placeholders (all options listed) as null", () => {
+    expect(verdict("## R\nVerdict\n<APPROVE / APPROVE WITH FIXES / REWORK>", "R")).toBeNull();
+    expect(verdict("## R\nVerdict: <APPROVE / APPROVE WITH FIXES / REWORK>", "R")).toBeNull();
+  });
+  test("verdict treats the shipped template's reserved paragraph as null", () => {
+    const md = "## Task review notes\n\n(Reserved for `task-reviewer`, which appends its full review here: Scope adherence, Correctness, Test coverage, Code quality, Inward, Outward, Blockers, Recommendations, Verdict — plus a `## Fix-list` section when the verdict is APPROVE WITH FIXES.)";
+    expect(verdict(md, "Task review notes")).toBeNull();
+  });
   test("hasOpenFixList detects unchecked items only", () => {
     expect(hasOpenFixList("## Fix-list (verdict: APPROVE WITH FIXES)\n- [ ] a.ts:1 — fix")).toBe(true);
     expect(hasOpenFixList("## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix")).toBe(false);
     expect(hasOpenFixList("no fixlist here")).toBe(false);
+  });
+  test("hasOpenFixList sees open items in a SECOND fix-list section", () => {
+    const md = [
+      "## Fix-list (verdict: APPROVE WITH FIXES)",
+      "- [x] a.ts:1 — fixed in round 1",
+      "## Fix-list (verdict: APPROVE WITH FIXES)",
+      "- [ ] b.ts:2 — new item from the re-review",
+    ].join("\n");
+    expect(hasOpenFixList(md)).toBe(true);
+  });
+  test("doneWhenProgress excludes the task-review bookkeeping line", () => {
+    const md = [
+      "## Done when",
+      "- [x] docker compose config exits clean",
+      "- [ ] Task review completed by `task-reviewer`.",
+    ].join("\n");
+    expect(doneWhenProgress(md)).toEqual({ total: 1, checked: 1 });
   });
   test("countCheckboxes", () => {
     expect(countCheckboxes("- [x] a\n- [ ] b\n- [X] c")).toEqual({ total: 3, checked: 2 });
@@ -196,6 +239,42 @@ describe("deriveProject stages", () => {
     expect(m.stage).toBe("post-review-fixes");
   });
 
+  test("task APPROVE WITH FIXES without any fix-list section → task-review, bookkeeping warning", () => {
+    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE WITH FIXES"), scenariosMd: scenariosMd(3, 3) }] }] }]));
+    expect(m.stage).toBe("task-review");
+    expect(m.nextAction).toContain("without a fix-list");
+  });
+
+  test("task APPROVE WITH FIXES + fully ticked fix-list → task-review (re-review pending)", () => {
+    const md = taskMd("tdd", "APPROVE WITH FIXES") +
+      "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix\n";
+    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
+        tasks: [{ dir: "task-01-x", taskMd: md, scenariosMd: scenariosMd(3, 3) }] }] }]));
+    expect(m.stage).toBe("task-review");
+    expect(m.nextAction).toContain("re-review");
+  });
+
+  test("validator task, checklist green but review line unticked → task-review", () => {
+    const doneWhen = "- [x] docker compose config\n- [ ] Task review completed by `task-reviewer`.";
+    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, doneWhen) }] }] }]));
+    expect(m.stage).toBe("task-review");
+  });
+
+  test("phase APPROVE WITH FIXES + fully ticked fix-list → phase-review (re-review pending)", () => {
+    const pMd = phaseMd(["task-01-x"], "APPROVE WITH FIXES") +
+      "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix\n";
+    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: pMd,
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
+    expect(m.stage).toBe("phase-review");
+    expect(m.nextAction).toContain("re-review");
+  });
+
   test("task APPROVE with more outline tasks → task-planning (next)", () => {
     const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y", "task-03-z"]),
@@ -261,6 +340,12 @@ describe("reconcileCounter", () => {
   });
   test("idempotent when already correct", () => {
     expect(reconcileCounter(readme, 1).changed).toBe(false);
+  });
+  test("monotonic: never regresses a counter ahead of disk", () => {
+    const ahead = "# Sprints\n\n## Next sprint number\n\n**Next**: `0005`\n";
+    const r = reconcileCounter(ahead, 2);
+    expect(r.changed).toBe(false);
+    expect(r.content).toContain("**Next**: `0005`");
   });
   test("no counter line → no change", () => {
     expect(reconcileCounter("# Sprints\nno counter", 3).changed).toBe(false);

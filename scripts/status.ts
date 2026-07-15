@@ -2,10 +2,12 @@
 // Regenerate ai-assistance/STATUS.md (and reconcile the sprint counter in
 // sprints/README.md) deterministically from the sprints tree.
 //
-//   bun status.ts [project-root]     (default: cwd)
+//   bun ~/.claude/scripts/status.ts [project-root]     (default: cwd)
 //
 // The Notes section of an existing STATUS.md is preserved verbatim; everything
-// else is derived from disk.
+// else is derived from disk. Directories that look like workflow dirs but
+// don't match the naming convention are reported as warnings, never silently
+// ignored.
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -27,12 +29,34 @@ if (!existsSync(aiDir)) {
   process.exit(1);
 }
 
-const dirs = (path: string, pattern: RegExp): string[] =>
-  existsSync(path)
-    ? readdirSync(path)
-        .filter((d) => pattern.test(d) && statSync(join(path, d)).isDirectory())
-        .sort()
-    : [];
+const warnings: string[] = [];
+
+const dirs = (path: string, pattern: RegExp): string[] => {
+  if (!existsSync(path)) return [];
+  const names: string[] = [];
+  for (const e of readdirSync(path, { withFileTypes: true })) {
+    let isDir = e.isDirectory();
+    if (e.isSymbolicLink()) {
+      try {
+        isDir = statSync(join(path, e.name)).isDirectory();
+      } catch {
+        warnings.push(`skipped broken symlink: ${join(path, e.name)}`);
+        continue;
+      }
+    }
+    if (!isDir) continue;
+    if (pattern.test(e.name)) {
+      names.push(e.name);
+    } else if (/^(task|phase|\d)/i.test(e.name)) {
+      // Looks like a workflow dir but is mis-named — status would silently
+      // misreport if we dropped it without a word.
+      warnings.push(
+        `ignored dir (name doesn't match ${pattern}): ${join(path, e.name)}`,
+      );
+    }
+  }
+  return names.sort();
+};
 
 const readIf = (path: string): string | undefined =>
   existsSync(path) ? readFileSync(path, "utf8") : undefined;
@@ -56,11 +80,19 @@ const existingStatusMd = readIf(statusPath);
 const projectName =
   existingStatusMd?.match(/^#\s+(.+?)\s+—\s+Status/m)?.[1] ?? basename(root);
 
+// Local date (not UTC) — an evening run must not stamp tomorrow's date.
+const now = new Date();
+const today = [
+  now.getFullYear(),
+  String(now.getMonth() + 1).padStart(2, "0"),
+  String(now.getDate()).padStart(2, "0"),
+].join("-");
+
 const input: ProjectInput = {
   name: projectName,
   sprints,
   existingStatusMd,
-  today: new Date().toISOString().slice(0, 10),
+  today,
 };
 
 const model = deriveProject(input);
@@ -88,3 +120,4 @@ console.log(
     `Next action: ${model.nextAction}`,
   ].join("\n"),
 );
+for (const w of warnings) console.error(`warning: ${w}`);

@@ -1,11 +1,10 @@
 # Phase: [Phase Name]
 
 **Sprint**: `sprints/NNNN-slug/sprint.md`
-**Status**: ❌ Not Started / 🔄 In Progress / ✅ Completed
 
 > This document describes **one application layer's contribution to the sprint**. It is the
-> last thing the developer reviews (gate G2) before `build` runs every task unattended —
-> the **Behavior outline** below is the developer's steering wheel for that run.
+> last thing the developer reviews (gate G2) before the phase-runner runs every task
+> unattended — the **Behavior outline** below is the developer's steering wheel for that run.
 > Do not include specific test scenarios (→ `scenarios.md`), signatures, or names of code that does not yet exist. Tasks describe *what behavior*, not *what code shape*.
 
 ## Layer focus
@@ -36,7 +35,7 @@ Which prior phases must be complete, or which external systems must be available
 
 ## Behavior outline
 
-The **minimum** set of observable behaviors this phase must deliver — the floor, not the ceiling. One line each, caller's point of view, no code shapes. The developer edits this section freely at review time; every item is then enforced: each task's `scenarios.md` tags which items its scenarios cover (`covers: B2`), and the phase review treats an uncovered item as a blocker.
+The **minimum** set of observable behaviors this phase must deliver — the floor, not the ceiling. One line each, caller's point of view, no code shapes. The developer edits this section freely at review time; every item is then enforced: each `tdd` task's `scenarios.md` tags which items its scenarios cover (`covers: B2`), each `validator` task may tag items on its "Done when" checklist the same way, and the phase review treats an item covered by neither as a blocker. Struck-through scenarios never count as coverage.
 
 - **B1**: [the system <observable behavior>]
 - **B2**: ...
@@ -52,25 +51,12 @@ Phrase each entry as the *behavior the task delivers*, from a caller's point of 
 
 ## Exit criteria
 
-Observable conditions for considering the phase done. Includes the project's quality gate passing.
+Observable conditions for considering the phase done. The phase-runner ticks each line it has verified when the phase closes at G3.
 
-- [ ] All task `scenarios.md` files checked off.
+- [ ] All `tdd` tasks' `scenarios.md` files checked off and all validator checklists green.
 - [ ] The project's quality gate (the command named in `project/standards/tooling.md`) passes.
 - [ ] Phase review completed by `phase-reviewer`.
 
 ## Phase review notes
 
-(Filled by `phase-reviewer` at the end of the phase. Split into two kinds of findings.)
-
-### Inward — what shipped and what's missing
-
-What got built, what's weaker than expected, follow-up cleanups that stay *inside this phase's scope*.
-
-- ...
-
-### Outward — feed-forward to later phases
-
-Things discovered here that **the planning of the next phase must read**: new constraints, invariants, shared fixtures, scenarios that belong to a later layer, assumptions that turned out wrong. Each item names the target (next phase in this sprint, a specific later phase, or "any phase touching X"). Cross-sprint or structural learnings are promoted to the sprint's `learnings.md`, not duplicated here.
-
-- **→ phase-NN-slug**: ...
-- **→ any phase using X**: ...
+(Reserved for `phase-reviewer`, which appends its full review here at the end of the phase: Scope adherence, Architecture, Correctness, Test coverage, Behavior outline coverage, Code quality, **Inward** — what shipped and what's missing inside this phase's scope, **Outward** — feed-forward the next phase's planning must read, Blockers, Recommendations, Verdict — plus a `## Fix-list` section when the verdict is APPROVE WITH FIXES. Do not pre-fill anything here; the next phase's plan (G2) reads this section's *Outward* items, and cross-sprint or structural learnings go to the sprint's `learnings.md`.)

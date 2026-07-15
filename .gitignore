@@ -5,6 +5,7 @@
 
 # --- Tracked: harness & config ---
 !/.gitignore
+!/README.md
 !/settings.json
 !/CLAUDE.md
 !/agents/
@@ -13,9 +14,16 @@
 !/scripts/
 !/hooks/
 !/templates/
+# NOTE: the harness deliberately ships no hooks (see scripts/export/IMPORT.md).
+# If a hooks/ dir is ever added: allowlist it here, add it to export-bundle.ts's
+# staged-dir list, and update IMPORT.md's no-hooks claims — all in the same change.
 
 # Local machine-specific overrides stay untracked even if placed in a tracked dir.
 settings.local.json
+
+# Noise that may appear inside tracked dirs.
+.DS_Store
+*.bak-*
 
 # Logs
 logs

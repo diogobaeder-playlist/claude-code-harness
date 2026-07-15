@@ -2,14 +2,14 @@
 // Scaffold the canonical `ai-assistance/` convention tree into a target project.
 //
 // Usage:
-//   bun scripts/scaffold-ai-assistance.ts <target-project-dir>
+//   bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir>
 //
 // Copies templates/ai-assistance/ (a genericized, language-agnostic seed) into
 // <target-project-dir>/ai-assistance/. Refuses to overwrite an existing tree.
 // After scaffolding, fill in project/standards/tooling.md first (the workflow
 // references its quality-gate command), then the rest of project/.
-import { cpSync, existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { cpSync, existsSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,7 +22,7 @@ function die(msg: string): never {
 
 const targetArg = process.argv[2];
 if (!targetArg) {
-  die("usage: bun scripts/scaffold-ai-assistance.ts <target-project-dir>");
+  die("usage: bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir>");
 }
 
 if (!existsSync(SEED)) {
@@ -33,6 +33,9 @@ const targetRoot = resolve(targetArg);
 if (!existsSync(targetRoot)) {
   die(`target directory does not exist: ${targetRoot}`);
 }
+if (!statSync(targetRoot).isDirectory()) {
+  die(`target is not a directory: ${targetRoot}`);
+}
 
 const dest = join(targetRoot, "ai-assistance");
 if (existsSync(dest)) {
@@ -42,7 +45,7 @@ if (existsSync(dest)) {
   );
 }
 
-cpSync(SEED, dest, { recursive: true });
+cpSync(SEED, dest, { recursive: true, filter: (s) => basename(s) !== ".DS_Store" });
 
 console.log(`Scaffolded ai-assistance/ into ${targetRoot}`);
 console.log("");
@@ -56,7 +59,8 @@ console.log(
     "and standards/{coding,testing}.md.",
 );
 console.log(
-  "  3. Update the project name placeholders ([Project]) in STATUS.md and project/*.md.",
+  "  3. Update the project name placeholders ([Project]) in STATUS.md and every file " +
+    "under project/ (including standards/).",
 );
 console.log(
   "  4. Plan your first sprint — the agents will pick up the convention automatically.",

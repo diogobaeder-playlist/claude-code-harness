@@ -16,12 +16,22 @@ that workflow.
   will resolve. Never hand a subagent an absolute path you computed in one checkout;
   it may run in another.
 - **The harness's own scripts are the exception.** They live outside any project, so
-  invoke them by their home path:
+  invoke any script under `~/.claude/scripts/` by its home path, e.g.:
   - `bun ~/.claude/scripts/status.ts <project-root>`
-  - `bun ~/.claude/scripts/tick.ts <file> <pattern>`
+  - `bun ~/.claude/scripts/tick.ts <file> <pattern> [--untick | --strike [reason]]`
+  - `bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-dir>`
 
   These are tooling, not project files; the `<project-root>` you pass them may be
   absolute. The relative-path convention governs how you touch files *within* a project.
+
+## Version control — the developer commits, never an agent
+
+No workflow command or subagent ever runs `git commit` or `git push` (they are denied in
+settings on top of being forbidden here). A `/build-phase` run leaves the whole phase as
+uncommitted changes; at gate G3 the developer reviews that diff and commits it themself.
+Read-only git (`status`, `diff`, `log`, `show`, `blame`) is always fine. Rolling back a
+bad run means discarding uncommitted changes or rewinding the session checkpoint — the
+last commit is always the previous gate, so there is nothing mid-phase to un-commit.
 
 ## The workflow commands share one session — re-anchor to the active command
 

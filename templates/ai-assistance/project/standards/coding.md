@@ -4,7 +4,7 @@
 
 - Make the smallest possible changes.
 - One failing test at a time.
-- Commit frequently with descriptive messages.
+- Keep changes small and cohesive so each step is easy to review — committing is the developer's job; agents never commit or push.
 - Never skip the refactoring step, unless there's no improvement to be done to the code.
 
 ## Code quality

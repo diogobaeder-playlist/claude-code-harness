@@ -41,18 +41,19 @@ claude/                 ← mirrors ~/.claude/ ; its contents are what gets inst
    - Present → good.
    - Absent → the commands/agents/skill/templates still work, but deterministic bookkeeping
      (STATUS.md regeneration, checkbox ticking, scaffolding) won't. Report it and ask whether to
-     install Bun (`brew install bun`) or hold. (A Python rewrite of the two bookkeeping scripts is
-     the documented fallback but is **not** included in this bundle.)
+     install Bun (`brew install bun`) or hold. (No non-Bun fallback ships in this bundle — a
+     rewrite in another runtime would be viable but does not exist.)
 
 3. **Available models — map the role pins.** The agents and `/architect` pin models in
    frontmatter; confirm each resolves on this install (direct Anthropic vs Bedrock/Vertex differ):
    - scouts `explorer`, `seam-mapper` → `haiku`
-   - builders/reviewers `task-builder`, `infra-builder`, `task-reviewer`, `phase-reviewer` → `sonnet`
-   - `commands/architect.md` → `fable`
-   If a pin doesn't resolve (e.g. Fable isn't offered), edit that one `model:` frontmatter line to
-   the closest available tier (e.g. `fable` → `opus`) and note the change in your report. The
-   `/plan-*`, `/build-phase`, `/maintain` commands have **no** model pin — they inherit the session
-   model — so they need no mapping.
+   - builders/reviewers `task-builder`, `infra-builder`, `task-reviewer`, `phase-reviewer` → `opus`
+   - `commands/architect.md` → `opus`
+   If a pin doesn't resolve, edit that one `model:` frontmatter line to the closest available tier
+   (e.g. `opus` → `sonnet`) and note the change in your report. The `/plan-*`, `/build-phase`,
+   `/maintain` commands have **no** model pin — they inherit the session model — so they need no
+   mapping. (Higher tiers like `fable` are deliberately not pinned anywhere; the developer opts
+   into them manually if they want them.)
 
 Report the recon findings (policy, runtime, model mapping) before installing.
 
@@ -69,11 +70,14 @@ Report the recon findings (policy, runtime, model mapping) before installing.
    `scripts/`, `templates/` as needed). The harness filenames are specific, so this is additive apart
    from the collisions handled above.
 
-3. **Merge permissions.** Add the entries in `settings.harness.json` → `permissions.allow` into
-   `~/.claude/settings.json` `permissions.allow` (create the file/keys if absent; **dedupe**; never
-   overwrite the whole file — the developer has their own theme/plugins/etc. there).
+3. **Merge permissions.** Add the entries in `settings.harness.json` → `permissions.allow` AND
+   `permissions.deny` into the same keys of `~/.claude/settings.json` (create the file/keys if
+   absent; **dedupe**; never overwrite the whole file — the developer has their own
+   theme/plugins/etc. there). The deny rules (`git commit`, `git push`) are part of the harness
+   design: agents never commit; the developer reviews and commits at the gates.
 
-Do not install anything not listed in `MANIFEST`.
+Do not copy any file into `~/.claude/` that is not listed in `MANIFEST`; the settings merge above
+edits `settings.json` in place and is exempt from that rule.
 
 ---
 
@@ -121,9 +125,15 @@ back those up before overwriting so local edits are never silently lost. Files p
 1. In a project without one, scaffold the convention: run the `scaffold-ai-assistance` skill (or
    `bun ~/.claude/scripts/scaffold-ai-assistance.ts <project-dir>`), then fill
    `ai-assistance/project/standards/tooling.md` first, then the rest of `project/`.
-2. `/plan-sprint` → review the sprint plan (**G1**).
-3. `/plan-phase` → review the phase plan and edit its **Behavior outline** (**G2**).
-4. `/build-phase` → runs every task unattended, then stops for your review of the outcome (**G3**);
+2. **Permissions for unattended runs**: the merged `settings.harness.json` covers the harness
+   scripts, read-only git, and common test/build/lint/format commands — but `/build-phase` also
+   runs *your project's* quality-gate and validator commands itself. Before the first unattended
+   run, allowlist those project-specific commands (the ones named in the scaffolded `tooling.md`)
+   in the project's `.claude/settings.json`, or the run will stall on approval prompts.
+3. `/plan-sprint` → review the sprint plan (**G1**).
+4. `/plan-phase` → review the phase plan and edit its **Behavior outline** (**G2**).
+5. `/build-phase` → runs every task unattended, then stops at **G3**. **Nothing is committed**:
+   review the outcome and the uncommitted diff, commit it yourself (agents never commit), then
    return to `/plan-phase` for the next phase.
 
 The full workflow is documented tool-neutrally in each scaffolded project at

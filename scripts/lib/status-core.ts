@@ -10,8 +10,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 // Stage derivation is a reconstruction (the original logic was not in the
 // bundle). It keys off STRUCTURAL signals — which dirs/files exist, which
-// checkboxes are ticked, which review verdicts are present — rather than the
-// human-maintained `**Status**:` markers, because structure can't drift.
+// checkboxes are ticked, which review verdicts are present — never any
+// hand-maintained status marker, because structure can't drift.
 // The mapping, current unit → stage:
 //
 //   no sprints                                        → idle
@@ -23,12 +23,17 @@
 //   task (tdd)  scenarios all ticked, no verdict      → task-review
 //   task (validator) "Done when" not all ticked       → validation
 //   task (validator) "Done when" all ticked, no verdict → task-review
+//     (the task-review bookkeeping line is excluded from that count — it is
+//      only ticked after the verdict exists, so counting it would make
+//      task-review unreachable)
 //   task verdict REWORK                               → rework
 //   task verdict APPROVE WITH FIXES (open fix-list)   → post-review-fixes
+//   task verdict APPROVE WITH FIXES (fix-list closed) → task-review (awaiting re-review)
 //   task verdict APPROVE, more outline tasks remain   → task-planning (next task)
 //   all tasks done, no phase verdict                  → phase-review
 //   phase verdict REWORK                              → rework
 //   phase verdict APPROVE WITH FIXES (open fix-list)  → post-review-fixes
+//   phase verdict APPROVE WITH FIXES (fix-list closed) → phase-review (awaiting re-review)
 //   phase verdict APPROVE, more outline phases remain → phase-review (→ G3, next phase)
 //   phase verdict APPROVE, all outline phases done    → sprint-complete
 // ─────────────────────────────────────────────────────────────────────────
@@ -96,58 +101,63 @@ export function section(md: string, heading: string): string {
   return (end === -1 ? rest : rest.slice(0, end)).join("\n");
 }
 
-type DocStatus = "done" | "in-progress" | "not-started" | "unset";
-
-/**
- * Read the `**Status**:` marker. A freshly-copied template still carries all
- * three markers on that line — we treat "more than one marker present" as
- * `unset` and fall back to structural signals.
- */
-export function docStatus(md: string): DocStatus {
-  const m = md.match(/^\*\*Status\*\*:\s*(.+)$/m);
-  if (!m) return "unset";
-  const line = m[1];
-  const markers = [
-    line.includes("✅") ? "done" : null,
-    line.includes("🔄") ? "in-progress" : null,
-    line.includes("❌") ? "not-started" : null,
-  ].filter(Boolean) as DocStatus[];
-  if (markers.length !== 1) return "unset";
-  return markers[0];
-}
-
 export type Verdict = "APPROVE" | "APPROVE WITH FIXES" | "REWORK" | null;
 
 /**
  * Find the *effective* review verdict at/after a named heading. Scans from the
  * heading to end-of-file (not just the bounded section) and returns the LAST
- * verdict token in document order — so a re-review verdict appended after a tidy
- * pass wins over the original, even when an intervening `## Fix-list` heading (or
- * the words inside it) would otherwise shadow it. Returns null if none present
- * (e.g. a blank template section).
+ * verdict in document order — so a re-review verdict appended after a tidy pass
+ * wins over the original. Only lines that carry a verdict *as a verdict* count:
+ * a standalone token line (the reviewers' output format) or an explicit
+ * `Verdict: <token>` line. A verdict word appearing inside prose or a fix-list
+ * item ("REWORK the naming of …") never flips the result. Returns null if no
+ * verdict is present (e.g. a blank template section).
  */
 export function verdict(md: string, heading: string): Verdict {
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const start = md.search(new RegExp(`^##\\s+${escaped}\\s*$`, "mi"));
   if (start === -1) return null;
-  const region = md.slice(start);
   // Order in the alternation matters: the multi-word verdict must precede the
   // bare word so "APPROVE WITH FIXES" is never classified as "APPROVE".
-  const re = /\b(REWORK|APPROVE WITH FIXES|APPROVE)\b/g;
-  let last: string | null = null;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(region)) !== null) last = m[1];
-  return (last as Verdict) ?? null;
+  const TOKEN = /(APPROVE WITH FIXES|REWORK|APPROVE)/;
+  let last: Verdict = null;
+  for (const raw of md.slice(start).split("\n")) {
+    // Strip markdown decoration (`**APPROVE**`, `<APPROVE>`) and trailing
+    // punctuation ("APPROVE.") before judging.
+    const bare = raw.replace(/[*_<>`]/g, "").trim().replace(/[.!,;:]+$/, "");
+    // A template placeholder lists every option ("Verdict: APPROVE / APPROVE
+    // WITH FIXES / REWORK") — more than one distinct token means no verdict.
+    const tokens = bare.match(/APPROVE WITH FIXES|REWORK|APPROVE/g) ?? [];
+    if (tokens.length !== 1) continue;
+    const standalone = /^(APPROVE WITH FIXES|REWORK|APPROVE)$/.test(bare);
+    const labelled = /^#{0,6}\s*Verdict\b/i.test(bare);
+    if (!standalone && !labelled) continue;
+    last = tokens[0] as Verdict;
+  }
+  return last;
 }
 
-/** True when a `## Fix-list (verdict: APPROVE WITH FIXES)` has ≥1 unchecked item. */
+/** True when the document contains any `## Fix-list …` heading at all. */
+export function hasFixList(md: string): boolean {
+  return md.split("\n").some((l) => /^##\s+fix-list/i.test(l.trim()));
+}
+
+/** True when any `## Fix-list …` section has ≥1 unchecked item. */
 export function hasOpenFixList(md: string): boolean {
-  const idx = md.toLowerCase().indexOf("## fix-list");
-  if (idx === -1) return false;
-  const rest = md.slice(idx).split("\n").slice(1);
-  const end = rest.findIndex((l) => /^##\s/.test(l));
-  const body = (end === -1 ? rest : rest.slice(0, end)).join("\n");
-  return /^\s*[-*]\s*\[ \]/m.test(body);
+  let inFixList = false;
+  for (const raw of md.split("\n")) {
+    const line = raw.trim();
+    if (/^##\s+fix-list/i.test(line)) {
+      inFixList = true;
+      continue;
+    }
+    if (/^##\s/.test(line)) {
+      inFixList = false;
+      continue;
+    }
+    if (inFixList && /^[-*]\s*\[ \]/.test(line)) return true;
+  }
+  return false;
 }
 
 /** Count `- [ ]` / `- [x]` checkboxes within a slice of markdown. */
@@ -155,6 +165,20 @@ export function countCheckboxes(md: string): { total: number; checked: number } 
   const boxes = md.match(/^\s*[-*]\s*\[[ xX]\]/gm) ?? [];
   const checked = boxes.filter((b) => /\[[xX]\]/.test(b)).length;
   return { total: boxes.length, checked };
+}
+
+/**
+ * "Done when" progress for stage derivation. Bookkeeping lines that are only
+ * ticked AFTER the review verdict exists (the "Task review completed" line)
+ * are excluded — otherwise a validator task whose checklist is green but whose
+ * review is pending could never derive the task-review stage.
+ */
+export function doneWhenProgress(md: string): { total: number; checked: number } {
+  const body = section(md, "Done when")
+    .split("\n")
+    .filter((l) => !/task review completed/i.test(l))
+    .join("\n");
+  return countCheckboxes(body);
 }
 
 export type TaskType = "tdd" | "validator" | "unset";
@@ -201,7 +225,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       sprint: "—",
       phase: "—",
       task: "—",
-      nextAction: "Plan Sprint 0001 (see project/roadmap.md)",
+      nextAction: "Plan Sprint 0001 with /plan-sprint (see project/roadmap.md)",
       completed: [],
       inProgress: [],
       upcoming: [],
@@ -246,7 +270,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       stage: "sprint-planning",
       phase: "—",
       task: "—",
-      nextAction: "Review the sprint plan (G1), then plan the first phase",
+      nextAction: "Review the sprint plan (G1), then run /plan-phase for the first phase",
       completed: [],
       inProgress: [`${cur.dir} — sprint-planning`],
       upcoming: phaseOutline,
@@ -267,7 +291,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       phase: curPhase.dir,
       task: "—",
       nextAction:
-        "Review the phase plan and Behavior outline (G2), then start the build run",
+        "Review the phase plan and Behavior outline (G2), then run /build-phase",
       completed: [],
       inProgress: [`${cur.dir}/${curPhase.dir} — phase-planning`],
       upcoming: taskOutline,
@@ -292,16 +316,25 @@ export function deriveProject(input: ProjectInput): StatusModel {
   // ── current task not yet closed ──
   if (tVerdict === "REWORK") {
     return finish("rework", curTask.dir,
-      "Task REWORK — address it in a build (or maintain) run", []);
+      "Task REWORK — developer decision; resume via /build-phase or /maintain", []);
   }
-  if (tVerdict === "APPROVE WITH FIXES" && hasOpenFixList(curTask.taskMd)) {
-    return finish("post-review-fixes", curTask.dir,
-      "Work the task fix-list (bundled tidy pass), then re-review", []);
+  if (tVerdict === "APPROVE WITH FIXES") {
+    if (hasOpenFixList(curTask.taskMd)) {
+      return finish("post-review-fixes", curTask.dir,
+        "Work the task fix-list (bundled tidy pass via /build-phase or /maintain), then re-review", []);
+    }
+    // No open items, but the task is NOT closed — the mandatory re-review is
+    // still pending (or, if the reviewer never wrote a fix-list, the
+    // bookkeeping itself needs attention).
+    return finish("task-review", curTask.dir,
+      hasFixList(curTask.taskMd)
+        ? "Task fix-list worked — awaiting the re-review verdict"
+        : "APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping", []);
   }
   if (tVerdict === null) {
     // task open — sub-stage from artifacts
     if (type === "validator") {
-      const done = countCheckboxes(section(curTask.taskMd, "Done when"));
+      const done = doneWhenProgress(curTask.taskMd);
       if (done.total > 0 && done.checked >= done.total) {
         return finish("task-review", curTask.dir,
           "Validator checklist green — awaiting task review", []);
@@ -340,11 +373,19 @@ export function deriveProject(input: ProjectInput): StatusModel {
   const remainingPhases = phaseOutline.slice(cur.phases.length);
   if (pVerdict === "REWORK") {
     return finish("rework", curTask.dir,
-      "Phase REWORK — address it in a build (or maintain) run", []);
+      "Phase REWORK — developer decision; resume via /build-phase or /maintain", []);
   }
-  if (pVerdict === "APPROVE WITH FIXES" && hasOpenFixList(curPhase.phaseMd)) {
-    return finish("post-review-fixes", curTask.dir,
-      "Work the phase fix-list (bundled tidy pass), then re-review", []);
+  if (pVerdict === "APPROVE WITH FIXES") {
+    if (hasOpenFixList(curPhase.phaseMd)) {
+      return finish("post-review-fixes", curTask.dir,
+        "Work the phase fix-list (bundled tidy pass via /build-phase or /maintain), then re-review", []);
+    }
+    // No open items, but the phase is still open — re-review pending (or the
+    // reviewer never wrote a fix-list and the bookkeeping needs attention).
+    return finish("phase-review", curTask.dir,
+      hasFixList(curPhase.phaseMd)
+        ? "Phase fix-list worked — awaiting the phase re-review verdict"
+        : "Phase APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping", remainingPhases);
   }
   if (pVerdict === "APPROVE") {
     if (phaseOutline.length > 0 && cur.phases.length >= phaseOutline.length) {
@@ -353,7 +394,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
         stage: "sprint-complete",
         phase: curPhase.dir,
         task: curTask.dir,
-        nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} (see roadmap.md)`,
+        nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} with /plan-sprint (see roadmap.md)`,
         completed: completedTasks,
         inProgress: [],
         upcoming: [],
@@ -365,7 +406,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       phase: curPhase.dir,
       task: curTask.dir,
       nextAction:
-        "Review the phase outcome (G3), then plan the next phase",
+        "Review the phase outcome (G3), then run /plan-phase for the next phase",
       completed: completedTasks,
       inProgress: [`${cur.dir}/${curPhase.dir} — phase-review (done)`],
       upcoming: remainingPhases,
@@ -438,7 +479,10 @@ export interface CounterResult {
 
 /**
  * Reconcile the `**Next**: \`NNNN\`` line in sprints/README.md to the derived
- * next-sprint number. Idempotent; leaves the file untouched if already correct.
+ * next-sprint number. Idempotent, and MONOTONIC: the recorded counter is a
+ * floor (its documented job is keeping numbers stable even when sprint dirs
+ * are removed), so reconciliation only ever raises it — a recorded value
+ * higher than the disk-derived one is left alone.
  */
 export function reconcileCounter(readme: string, nextSprintNumber: number): CounterResult {
   const to = pad4(nextSprintNumber);
@@ -446,7 +490,7 @@ export function reconcileCounter(readme: string, nextSprintNumber: number): Coun
   const m = readme.match(re);
   const from = m ? m[2] : "(none)";
   if (!m) return { changed: false, content: readme, from, to };
-  if (pad4(parseInt(m[2], 10)) === to) {
+  if (parseInt(m[2], 10) >= nextSprintNumber) {
     return { changed: false, content: readme, from: m[2], to };
   }
   const content = readme.replace(re, `$1${to}$3`);

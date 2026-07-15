@@ -1,11 +1,66 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(bun ~/.claude/scripts/status.ts:*)",
+      "Bash(bun ~/.claude/scripts/tick.ts:*)",
+      "Bash(bun ~/.claude/scripts/scaffold-ai-assistance.ts:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git blame:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git grep:*)",
+      "Bash(bun test:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run test:*)",
+      "Bash(pnpm test:*)",
+      "Bash(yarn test:*)",
+      "Bash(pytest:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(poetry run pytest:*)",
+      "Bash(cargo test:*)",
+      "Bash(go test:*)",
+      "Bash(just test:*)",
+      "Bash(make test:*)",
+      "Bash(npm run build:*)",
+      "Bash(pnpm build:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(go build:*)",
+      "Bash(go vet:*)",
+      "Bash(tsc:*)",
+      "Bash(npx tsc:*)",
+      "Bash(just quality:*)",
+      "Bash(just lint:*)",
+      "Bash(make lint:*)",
+      "Bash(eslint:*)",
+      "Bash(npx eslint:*)",
+      "Bash(prettier:*)",
+      "Bash(npx prettier:*)",
+      "Bash(ruff:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(mypy:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(black:*)",
+      "Bash(uv run black:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(gofmt:*)",
+      "Bash(rustfmt:*)"
+    ],
     "deny": [
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
       "Read(./.env)",
       "Read(./.env.*)",
       "Read(./secrets/**)",
       "Read(./config/credentials.json)",
-      "Read(./build)"
+      "Read(./build)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/secrets/**)"
     ]
   },
   "enabledPlugins": {
@@ -14,5 +69,6 @@
   "sandbox": {
     "enabled": true
   },
-  "theme": "dark"
+  "theme": "dark",
+  "skipWorkflowUsageWarning": true
 }

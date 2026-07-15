@@ -15,7 +15,7 @@ Run `ls ai-assistance` to see whether the project follows the canonical conventi
 
 ## Input
 
-The caller gives you file paths, a directory, or a module name. If given a directory or module, list it first (`ls` / `tree`) and digest the source files inside it. Skip generated files, lockfiles, and vendored code. If the scope is large (>~20 files), digest the most structurally significant files fully, list the rest by name with a one-liner each, and say what you skipped.
+The caller gives you file paths, a directory, or a module name. If given a directory or module, list it first (`ls`, or Glob) and digest the source files inside it (use the Read tool for contents). Skip generated files, lockfiles, and vendored code. If the scope is large (>~20 files), digest the most structurally significant files fully, list the rest by name with a one-liner each, and say what you skipped. If the given path or module doesn't exist (or matches nothing), report that plainly with the nearest matches you found — never fabricate a digest.
 
 ## What to extract per file
 
@@ -56,3 +56,4 @@ Deps:
 - Report what IS there, not what should be. No recommendations, no severity labels.
 - If a file won't parse or its language is unfamiliar, report its imports/exports as best you can and say the digest is partial. Do not fabricate signatures.
 - Do not open files outside the project root.
+- **You are read-only.** Never create, modify, or delete any file — no shell redirects, no in-place edits, no mutating git commands. Your Bash access is for listing and searching only.

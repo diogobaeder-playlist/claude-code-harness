@@ -1,6 +1,5 @@
 # Sprint: [Feature Name]
 
-**Status**: ❌ Not Started / 🔄 In Progress / ✅ Completed
 **Created**: YYYY-MM-DD
 
 > This document is **high-level only**. Do not include data models, class names, specific file paths, or test scenarios. Those belong in phase, task, and scenarios documents respectively.
@@ -15,7 +14,7 @@ Why this matters — the outcome from the user's perspective.
 
 ## Acceptance criteria
 
-Observable conditions that mean the sprint is done. One bullet per condition. Each should be verifiable without reading code.
+Observable conditions that mean the sprint is done. One bullet per condition. Each should be verifiable without reading code. When the sprint's final phase closes, the phase-runner ticks the criteria it can verify mechanically; the developer confirms the rest while reviewing the outcome.
 
 - [ ] Criterion 1
 - [ ] Criterion 2

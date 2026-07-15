@@ -4,13 +4,13 @@
 
 **Always follow the Red-Green-Refactor cycle:**
 
-1. **Red** — write a **single** failing test first. Focus on having a good code interface. Do not implement any production code at this stage. Run the test suite and confirm the new test fails. Stop and have the developer review the test before continuing.
+1. **Red** — write a **single** failing test first. Focus on having a good code interface. Do not implement any production code at this stage. Run the test suite and confirm the new test fails **for the right reason** (the production code is missing or doesn't handle the case — not a broken test), then continue to Green. Developer review of the work happens at the phase gates (G2/G3), not inside the loop.
 2. **Green** — write the minimal code to make the test pass. Once the tests are passing, stop.
 3. **Refactor** — improve the code while keeping tests green. Run the tests after each refactoring step and confirm they still pass.
 
 **Never start writing production code without a test.** Every TDD cycle covers exactly one scenario.
 
-At the end of each TDD cycle, run the project's quality gate and formatter (the commands named in [`tooling.md`](tooling.md)).
+At the end of each TDD cycle, run lint/type checks and the formatter on the files you touched (the commands named in [`tooling.md`](tooling.md)). The project-wide quality gate runs once per task, by the orchestrator, after the builder hands back.
 
 ## What tests must assert
 

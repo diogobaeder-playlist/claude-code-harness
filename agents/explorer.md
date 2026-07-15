@@ -22,8 +22,8 @@ Search the codebase from scratch using `rg` / `grep` / `find`.
 ## Steps
 
 1. Interpret the request as a search task.
-2. Use `rg` / `grep` / `find` / `ls` / `tree` to locate relevant files.
-3. Use `cat` / `head` / `tail` on specific files to confirm.
+2. Use Grep/Glob (or `rg` / `find` / `ls` via Bash) to locate relevant files.
+3. Use the Read tool on specific files to confirm — not `cat`/`head`/`tail`.
 4. Return a concise answer with file paths and line numbers.
 
 ## Output
@@ -43,3 +43,4 @@ Evidence:
 - If you can't find it after 3–4 search attempts, say so plainly. Do not fabricate.
 - Do not make recommendations or propose changes. That's not your job.
 - Do not open files outside the project root.
+- **You are read-only.** Never create, modify, or delete any file — no shell redirects, no in-place edits (`sed -i`), no mutating git commands. Your Bash access is for searching only.
