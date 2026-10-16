@@ -10,6 +10,7 @@
 !/CLAUDE.md
 !/agents/
 !/commands/
+!/procedures/
 !/skills/
 !/scripts/
 !/hooks/
@@ -138,3 +139,7 @@ dist
 
 # TernJS port file
 .tern-port
+
+
+# Others
+skills/synced/

@@ -10,6 +10,7 @@ import {
   section,
   taskType,
   verdict,
+  type DashInput,
   type ProjectInput,
   type SprintInput,
 } from "./status-core";
@@ -63,12 +64,26 @@ const scenariosMd = (checked: number, total: number) => {
   return `# Scenarios\n\n## Happy paths\n\n${lines.join("\n")}\n`;
 };
 
-const project = (sprints: SprintInput[], existingStatusMd?: string): ProjectInput => ({
+const project = (sprints: SprintInput[], existingStatusMd?: string, dashes?: DashInput[]): ProjectInput => ({
   name: "Demo",
   sprints,
+  dashes,
   existingStatusMd,
   today: "2026-07-13",
 });
+
+const dashMd = (tasks: string[], reviewVerdict?: string) =>
+  phaseMd(tasks, reviewVerdict).replace("## Phase review notes", "## Dash review notes");
+
+// A sprint parked at G3 (phase approved, more phases to go) — a dash may run.
+const sprintAtG3: SprintInput = { dir: "0001-demo", sprintMd: sprintMd(["phase-01-a", "phase-02-b"]),
+  phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"),
+    tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] };
+
+// A sprint whose phase is mid-build.
+const sprintMidBuild: SprintInput = { dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+  phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
+    tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(1, 3) }] }] };
 
 // ── parse helpers ──────────────────────────────────────────────────────
 describe("parse helpers", () => {
@@ -306,6 +321,110 @@ describe("deriveProject stages", () => {
         tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
     expect(m.stage).toBe("sprint-complete");
     expect(m.nextAction).toContain("0002");
+  });
+});
+
+// ── dashes ─────────────────────────────────────────────────────────────
+describe("deriveProject dashes", () => {
+  test("no dashes → sprint view, dash state none", () => {
+    const m = deriveProject(project([sprintAtG3]));
+    expect(m.stage).toBe("phase-review");
+    expect(m.dash).toBe("—");
+    expect(m.dashState).toBe("none");
+    expect(m.sprintAtGate).toBe(true);
+    expect(m.nextDashNumber).toBe(1);
+  });
+
+  test("phase mid-build → sprint not at gate", () => {
+    expect(deriveProject(project([sprintMidBuild])).sprintAtGate).toBe(false);
+  });
+
+  test("phase planned but unbuilt (G2) → sprint at gate", () => {
+    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]), tasks: [] }] }]));
+    expect(m.sprintAtGate).toBe(true);
+  });
+
+  test("dash planned, sprint at gate → dash-planning focus", () => {
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]), tasks: [] }]));
+    expect(m.stage).toBe("dash-planning");
+    expect(m.dash).toBe("0001-fix");
+    expect(m.dashState).toBe("planned");
+    expect(m.nextAction).toContain("/build-dash");
+    expect(m.upcoming.length).toBe(2);
+    expect(m.nextDashNumber).toBe(2);
+  });
+
+  test("dash planned with no sprints at all → dash-planning focus", () => {
+    const m = deriveProject(project([], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]));
+    expect(m.stage).toBe("dash-planning");
+  });
+
+  test("dash planned while a phase is mid-build → sprint keeps the focus", () => {
+    const m = deriveProject(project([sprintMidBuild], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]));
+    expect(m.stage).toBe("tdd");
+    expect(m.dashState).toBe("planned");
+    expect(m.inProgress[0]).toContain("phase-01-a");
+  });
+
+  test("dash mid-TDD → tdd", () => {
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(2, 4) }] }]));
+    expect(m.stage).toBe("tdd");
+    expect(m.task).toBe("task-01-x");
+    expect(m.nextAction).toContain("2/4");
+  });
+
+  test("dash task REWORK → rework with dash-scoped paths and commands", () => {
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "REWORK"), scenariosMd: scenariosMd(3, 3) }] }]));
+    expect(m.stage).toBe("rework");
+    expect(m.dashState).toBe("open");
+    expect(m.nextAction).toContain("/build-dash");
+    expect(m.inProgress[0]).toBe("dashes/0001-fix/task-01-x — rework");
+    expect(m.phase).toBe("phase-01-a");
+  });
+
+  test("dash tasks all closed, no verdict → dash-review", () => {
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
+    expect(m.stage).toBe("dash-review");
+    expect(m.nextAction).toContain("dash review");
+    expect(m.completed).toEqual(["dashes/0001-fix/task-01-x — ✅"]);
+  });
+
+  test("dash fix-list open → post-review-fixes via /build-dash", () => {
+    const dMd = dashMd(["task-01-x"], "APPROVE WITH FIXES") +
+      "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [ ] a.ts:1 — fix\n";
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dMd,
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
+    expect(m.stage).toBe("post-review-fixes");
+    expect(m.nextAction).toContain("dash fix-list");
+  });
+
+  test("approved dash → falls back to the sprint view, listed as done", () => {
+    const m = deriveProject(project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"], "APPROVE"),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
+    expect(m.stage).toBe("phase-review");
+    expect(m.dash).toBe("—");
+    expect(m.dashState).toBe("none");
+    expect(m.dashStatus).toEqual(["0001-fix — ✅ (1/1 tasks planned, approved)"]);
+  });
+
+  test("renders the Dash line and section", () => {
+    const input = project([sprintAtG3], undefined,
+      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]);
+    const out = renderStatus(input, deriveProject(input));
+    expect(out).toContain("**Dash**: 0001-fix");
+    expect(out).toContain("## Dash status\n\n- 0001-fix — ❌ (0/1 tasks planned)");
   });
 });
 

@@ -18,8 +18,9 @@ MANIFEST                ← sha256 of every installed file (verify with: shasum 
 settings.harness.json   ← permission rules to MERGE into ~/.claude/settings.json
 claude/                 ← mirrors ~/.claude/ ; its contents are what gets installed
   CLAUDE.md
-  commands/*.md         ← /plan-sprint /plan-phase /build-phase /maintain /architect
+  commands/*.md         ← /plan-sprint /plan-phase /build-phase /plan-dash /build-dash /maintain /architect
   agents/*.md           ← explorer seam-mapper task-builder infra-builder task-reviewer phase-reviewer
+  procedures/task-cycle.md       ← per-task cycle shared by /build-phase and /build-dash
   skills/scaffold-ai-assistance/SKILL.md
   scripts/*.ts + scripts/lib/*   ← status.ts, tick.ts, scaffold-ai-assistance.ts (+ tests)
   templates/ai-assistance/**     ← the language-agnostic project seed
@@ -50,7 +51,7 @@ claude/                 ← mirrors ~/.claude/ ; its contents are what gets inst
    - builders/reviewers `task-builder`, `infra-builder`, `task-reviewer`, `phase-reviewer` → `opus`
    - `commands/architect.md` → `opus`
    If a pin doesn't resolve, edit that one `model:` frontmatter line to the closest available tier
-   (e.g. `opus` → `sonnet`) and note the change in your report. The `/plan-*`, `/build-phase`,
+   (e.g. `opus` → `sonnet`) and note the change in your report. The `/plan-*`, `/build-*`,
    `/maintain` commands have **no** model pin — they inherit the session model — so they need no
    mapping. (Higher tiers like `fable` are deliberately not pinned anywhere; the developer opts
    into them manually if they want them.)
@@ -66,8 +67,8 @@ Report the recon findings (policy, runtime, model mapping) before installing.
    **`~/.claude/CLAUDE.md`**: if one already exists, do **not** overwrite it — append the contents of
    `claude/CLAUDE.md` (or tell the developer to merge) so their existing global instructions survive.
 
-2. **Copy the tree.** Merge `claude/*` into `~/.claude/` (creating `commands/`, `agents/`, `skills/`,
-   `scripts/`, `templates/` as needed). The harness filenames are specific, so this is additive apart
+2. **Copy the tree.** Merge `claude/*` into `~/.claude/` (creating `commands/`, `agents/`, `procedures/`,
+   `skills/`, `scripts/`, `templates/` as needed). The harness filenames are specific, so this is additive apart
    from the collisions handled above.
 
 3. **Merge permissions.** Add the entries in `settings.harness.json` → `permissions.allow` AND
@@ -95,8 +96,9 @@ Run these and confirm each; report failures rather than papering over them.
    bun ~/.claude/scripts/tick.ts "$TMP/box.md" H1              # expect: ticked
    rm -rf "$TMP"
    ```
-3. **Fresh session visibility.** In a new Claude Code session, confirm the five commands
-   (`/plan-sprint`, `/plan-phase`, `/build-phase`, `/maintain`, `/architect`) and the six agents are
+3. **Fresh session visibility.** In a new Claude Code session, confirm the seven commands
+   (`/plan-sprint`, `/plan-phase`, `/build-phase`, `/plan-dash`, `/build-dash`, `/maintain`,
+   `/architect`) and the six agents are
    listed. Note: newly-added custom agents may take a session refresh to register — if they don't
    appear immediately, restart the session.
 
@@ -135,6 +137,13 @@ back those up before overwriting so local edits are never silently lost. Files p
 5. `/build-phase` → runs every task unattended, then stops at **G3**. **Nothing is committed**:
    review the outcome and the uncommitted diff, commit it yourself (agents never commit), then
    return to `/plan-phase` for the next phase.
+6. After a harness update, bring each existing project's tree up to the new seed with the
+   `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts
+   <project-dir> --upgrade` (add `--dry-run` to preview). It adds missing files and refreshes
+   `workflow/`; project content is never overwritten.
+7. Outside a sprint, for phase-sized work (3–6 tasks): `/plan-dash <what>` → edit the dash's
+   Behavior outline → `/build-dash` → review and commit. A dash never runs while a phase is
+   mid-build, and vice versa.
 
 The full workflow is documented tool-neutrally in each scaffolded project at
 `ai-assistance/workflow/README.md`.

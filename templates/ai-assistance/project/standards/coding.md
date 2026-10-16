@@ -17,6 +17,19 @@
 > - Write self-documenting code with clear naming.
 > - <language-specific idiom the team standardizes on>.
 
+## Comments and inline documentation
+
+Applies to every authored file, not just source: config, YAML, manifests, task-runner
+files, CI definitions.
+
+- **Budget: one line, or none.** None is the default; one line is the ideal when a comment
+  is warranted; three is the hard ceiling for a genuine trap. No header blocks, no
+  per-field or per-parameter rationale. A docstring is a one-line summary.
+- **Comment the non-obvious *why*** — a load-bearing override, an external constraint, a
+  manual step outside the repo. Never what the code plainly states.
+- **No history, no decision narration.** Git and `ai-assistance/` hold those; a comment may
+  point to a design note in one line, never restate it.
+
 ## Coverage
 
 > State this project's coverage bar and whether it is build-enforced. Example:

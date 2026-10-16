@@ -1,29 +1,38 @@
 #!/usr/bin/env bun
-// Scaffold the canonical `ai-assistance/` convention tree into a target project.
+// Scaffold the canonical `ai-assistance/` convention tree into a target project,
+// or upgrade an existing tree to the current seed.
 //
 // Usage:
 //   bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir>
+//   bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir> --upgrade [--dry-run]
 //
-// Copies templates/ai-assistance/ (a genericized, language-agnostic seed) into
-// <target-project-dir>/ai-assistance/. Refuses to overwrite an existing tree.
-// After scaffolding, fill in project/standards/tooling.md first (the workflow
-// references its quality-gate command), then the rest of project/.
-import { cpSync, existsSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+// Scaffold copies templates/ai-assistance/ (a genericized, language-agnostic seed)
+// into <target-project-dir>/ai-assistance/ and refuses to overwrite an existing tree.
+// Upgrade adds every seed file the project lacks and refreshes the harness-owned
+// workflow/ files; project content (project/, sprints/, counters, STATUS.md) is never
+// overwritten. --dry-run reports the same plan without writing.
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { classify, type Action } from "./lib/upgrade-core";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = join(ROOT, "templates", "ai-assistance");
+const USAGE = "usage: bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir> [--upgrade [--dry-run]]";
 
 function die(msg: string): never {
   console.error(`error: ${msg}`);
   process.exit(1);
 }
 
-const targetArg = process.argv[2];
-if (!targetArg) {
-  die("usage: bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-project-dir>");
-}
+const args = process.argv.slice(2);
+const targetArg = args.find((a) => !a.startsWith("--"));
+const upgrade = args.includes("--upgrade");
+const dryRun = args.includes("--dry-run");
+const unknown = args.filter((a) => a.startsWith("--") && a !== "--upgrade" && a !== "--dry-run");
+
+if (!targetArg || unknown.length > 0) die(USAGE);
+if (dryRun && !upgrade) die("--dry-run only applies to --upgrade");
 
 if (!existsSync(SEED)) {
   die(`seed tree not found at ${SEED}`);
@@ -38,10 +47,56 @@ if (!statSync(targetRoot).isDirectory()) {
 }
 
 const dest = join(targetRoot, "ai-assistance");
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name === ".DS_Store") return [];
+    const p = join(dir, e.name);
+    return e.isDirectory() ? walk(p) : [p];
+  });
+}
+
+if (upgrade) {
+  if (!existsSync(dest)) die(`${dest} does not exist — nothing to upgrade; run without --upgrade to scaffold`);
+
+  const plan: Record<Action, string[]> = { add: [], update: [], same: [], keep: [] };
+  for (const seedFile of walk(SEED).sort()) {
+    const rel = relative(SEED, seedFile).split(sep).join("/");
+    const targetFile = join(dest, rel);
+    const seedText = readFileSync(seedFile, "utf8");
+    const targetText = existsSync(targetFile) ? readFileSync(targetFile, "utf8") : undefined;
+    const action = classify(rel, seedText, targetText);
+    plan[action].push(rel);
+    if (!dryRun && (action === "add" || action === "update")) {
+      mkdirSync(dirname(targetFile), { recursive: true });
+      writeFileSync(targetFile, seedText);
+    }
+  }
+
+  const list = (label: string, items: string[]) =>
+    items.length ? [`${label} (${items.length}):`, ...items.map((i) => `  ${i}`)] : [];
+  console.log(
+    [
+      `${dryRun ? "Upgrade plan (dry run — nothing written)" : "Upgraded"}: ${dest}`,
+      ...list(dryRun ? "Would add" : "Added", plan.add),
+      ...list(dryRun ? "Would update" : "Updated", plan.update),
+      ...list("Kept — project-owned, differs from the seed (compare by hand if you want its new wording)", plan.keep),
+      `Unchanged: ${plan.same.length}`,
+      "",
+      plan.add.length + plan.update.length === 0
+        ? "Already up to date — nothing to write."
+        : dryRun
+        ? "Re-run without --dry-run to apply."
+        : `Next: run \`bun ~/.claude/scripts/status.ts ${targetRoot}\`, then review \`git diff -- ai-assistance/\` and commit.`,
+    ].join("\n"),
+  );
+  process.exit(0);
+}
+
 if (existsSync(dest)) {
   die(
     `${dest} already exists — refusing to overwrite. ` +
-      `Remove it first if you really mean to re-scaffold.`,
+      `To bring it up to the current seed, re-run with --upgrade (add --dry-run to preview).`,
   );
 }
 

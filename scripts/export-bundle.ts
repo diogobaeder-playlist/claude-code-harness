@@ -53,7 +53,7 @@ function main(): void {
   const skipNoise = (s: string) => basename(s) !== ".DS_Store";
 
   // Whole-tree parts of the harness (as they land under ~/.claude/).
-  for (const dir of ["commands", "agents", "skills", "templates"]) {
+  for (const dir of ["commands", "agents", "procedures", "skills", "templates"]) {
     const src = join(HARNESS_ROOT, dir);
     if (existsSync(src)) cpSync(src, join(claude, dir), { recursive: true, filter: skipNoise });
   }

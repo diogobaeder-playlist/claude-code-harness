@@ -6,6 +6,7 @@
 > last thing the developer reviews (gate G2) before the phase-runner runs every task
 > unattended — the **Behavior outline** below is the developer's steering wheel for that run.
 > Do not include specific test scenarios (→ `scenarios.md`), signatures, or names of code that does not yet exist. Tasks describe *what behavior*, not *what code shape*.
+> **Keep it skimmable**: bullets, one line each. No rationale paragraphs, no history, no restating `sprint.md`. A decision is a short phrase.
 
 ## Layer focus
 

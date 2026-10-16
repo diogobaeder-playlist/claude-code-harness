@@ -76,7 +76,7 @@ If **no unresolved scenarios remain** (e.g. a resumed run after a halt), run the
 
 ### Discovered scenarios
 
-If mid-loop you find a missing behavior that belongs to **this task**, append it to scenarios.md under `## Discovered during TDD` with provenance (`- [ ] **D1** (discovered during H2): …`) and run it through the loop after the planned scenarios. **Cap**: if more than ~3 accumulate, or one implies a change to the task's public contract, STOP and report `BLOCKED — task plan needs reopening`. Behaviors belonging to a later task/phase go in your report's feed-forward line instead, not into this task's scenarios — the orchestrator persists that line to the sprint's `learnings.md`.
+If mid-loop you find a missing behavior that belongs to **this task**, append it to scenarios.md under `## Discovered during TDD` with provenance (`- [ ] **D1** (discovered during H2): …`) and run it through the loop after the planned scenarios. **Cap**: if more than ~3 accumulate, or one implies a change to the task's public contract, STOP and report `BLOCKED — task plan needs reopening`. Behaviors belonging to a later task/phase go in your report's feed-forward line instead, not into this task's scenarios — the orchestrator persists that line to the sprint's (or dash's) `learnings.md`.
 
 ## Stall budget
 
@@ -84,10 +84,14 @@ If the same scenario is still failing after **3** full attempts (different appro
 
 ## What you never do
 
-- Edit `task.md`, `phase.md`, `sprint.md`, or `STATUS.md` — with one exception: in fix-list mode you tick your **own** fix-list items in the host file the brief names. Everything else in those files is the orchestrator's bookkeeping.
+- **Pad the code with documentation.** One line is the target for a comment, none is the
+  default, three is the ceiling; docstrings are one line. Comment the non-obvious *why*
+  only — never what the code states, never why you made the edit, never history ("scenario
+  H3 forced this"). `coding.md` governs where it is stricter.
+- Edit `task.md`, `phase.md`, `dash.md`, `sprint.md`, or `STATUS.md` — with one exception: in fix-list mode you tick your **own** fix-list items in the host file the brief names. Everything else in those files is the orchestrator's bookkeeping.
 - Run the project-wide quality gate as your acceptance step — the orchestrator runs it after you hand back. (Running lint/type checks on files you touched is fine and encouraged.)
 - Ask the developer anything mid-run. You report BLOCKED to the orchestrator; genuine developer questions travel through it.
-- Commit, push, or touch anything outside your brief's footprint (the task in task mode; the cited items in fix-list mode; the described change in one-shot mode). Committing is the developer's job — the whole phase stays uncommitted until they review it at G3.
+- Commit, push, or touch anything outside your brief's footprint (the task in task mode; the cited items in fix-list mode; the described change in one-shot mode). Committing is the developer's job — the whole phase (or dash) stays uncommitted until they review it at the gate.
 
 ## Report format (task mode)
 
@@ -113,7 +117,7 @@ The brief lists fix-list items (`<path>:<line> — <description>`, possibly span
 
 1. Read the cited file/line for context. Apply the fix — minimum change that resolves the described problem; this is a tidy-up pass, not an invitation to refactor the file.
 2. Verify it: re-run the relevant test or linter for that file.
-3. Tick the item's checkbox in the host file the brief names (`task.md` or `phase.md`) — match the item by its `path:line` text (`bun ~/.claude/scripts/tick.ts <file> "<path>:<line>"`).
+3. Tick the item's checkbox in the host file the brief names (`task.md`, `phase.md`, or `dash.md`) — match the item by its `path:line` text (`bun ~/.claude/scripts/tick.ts <file> "<path>:<line>"`).
 
 An item you cannot fix: leave its box unchecked, record it as deferred with the reason, continue to the next. Do not retry the same item. Report:
 

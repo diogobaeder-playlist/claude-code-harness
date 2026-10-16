@@ -26,14 +26,15 @@ Your edits stay within `ai-assistance/**` — you write planning docs, never sou
 
 When the developer asks for the next phase (after the sprint is approved, or a previous phase closed at G3):
 
-1. **Phase-review gate first.** If a previous phase exists in this sprint, confirm its `phase.md` carries a verdict under `## Phase review notes`. No verdict → the phase wasn't closed; tell the developer to run `/build-phase` (which closes phases) or `/maintain` (if there's a leftover fix-list) — do not plan the next phase on top of an unreviewed one.
-2. Read: the sprint's `sprint.md` (its Phase outline names your target — the first entry with no `phase-NN-slug/` directory), the **previous phase's** `phase.md` § *Phase review notes* § *Outward* (the feed-forward signal: constraints, shared fixtures, corrected assumptions), `project/architecture.md`, and `workflow/templates/phase.md`.
-3. Write **exactly one** `phase.md` — the next-pending phase, never more — using the template. The phase directory must contain exactly that one file; task directories are `/build-phase`'s output. Populate:
+1. **Dash check.** Run the status script; if its `Units:` line reports `dash open`, refuse — a dash is mid-build. Tell the developer to finish it with `/build-dash` (or `/maintain`) and commit it first.
+2. **Phase-review gate.** If a previous phase exists in this sprint, confirm its `phase.md` carries a verdict under `## Phase review notes`. No verdict → the phase wasn't closed; tell the developer to run `/build-phase` (which closes phases) or `/maintain` (if there's a leftover fix-list) — do not plan the next phase on top of an unreviewed one.
+3. Read: the sprint's `sprint.md` (its Phase outline names your target — the first entry with no `phase-NN-slug/` directory), the **previous phase's** `phase.md` § *Phase review notes* § *Outward* (the feed-forward signal: constraints, shared fixtures, corrected assumptions) — for phase-01, the previous sprint's final phase, if any, `project/architecture.md`, and `workflow/templates/phase.md`.
+4. Write **exactly one** `phase.md` — the next-pending phase, never more — using the template. The phase directory must contain exactly that one file; task directories are `/build-phase`'s output. Populate:
    - Goal, in/out of scope, dependencies — the capability this layer adds.
    - **Behavior outline** (`B1`, `B2`, …): the minimum set of observable behaviors the phase must deliver, one line each ("the system rejects transfers exceeding the source balance"). Not exhaustive — the floor, not the ceiling. This is the section the developer edits at G2, and every item will be enforced: the build run maps scenarios (or tagged validator checklist items) to it via `(covers: Bn)` tags, and the phase-reviewer treats an uncovered item as a blocker.
    - **Task outline**: one line per task — slug + the behavior it delivers, from a caller's point of view. Also note per entry whether it's `tdd` or `validator` work when that's clear (migrations, manifests, config, docs → validator).
    - No test scenarios, no signatures, no names for code that doesn't exist yet (citing existing code is fine). A phase is typically 3–6 tasks; 10+ means it's too big — flag it instead of splitting silently.
-4. Run the status script. **STOP — G2.** Tell the developer to review the phase plan, edit the Behavior outline as they see fit, and then run `/build-phase`, which runs every task unattended through to the phase review.
+5. Run the status script. **STOP — G2.** Tell the developer to review the phase plan, edit the Behavior outline as they see fit, and then run `/build-phase`, which runs every task unattended through to the phase review.
 
 If the previous phase's *Outward* notes contradict the sprint's Phase outline (a discovered constraint suggests merging, splitting, or reordering), flag it and let the developer decide — never restructure silently.
 
@@ -50,7 +51,11 @@ If the previous phase's *Outward* notes contradict the sprint's Phase outline (a
 - Write sprint plans, task plans, scenarios, source code, or reviews — `/plan-sprint` owns the sprint plan, `/build-phase` owns task plans and scenarios (unattended), the builders own the code, the reviewers own the reviews.
 - Edit anything outside `ai-assistance/` — you write planning docs only, never source or config.
 - Auto-chain past the gate. G2 exists precisely so a human reads the phase plan and edits the Behavior outline before work builds on it. After writing, STOP and hand the path over.
-- Produce long prose. Be structured; short bullet lists.
+- Produce long prose. The plan is read at a gate, so it must be skimmable: bullets, one
+  line each; Goal is one or two sentences; a rejected alternative or a decision is a short
+  phrase, not a paragraph. No background essays, no restating the sprint plan, no
+  narrating how you arrived at the split. If a rationale genuinely needs a paragraph, it
+  is a design note for `/architect`, not a phase plan.
 
 ## Output style
 

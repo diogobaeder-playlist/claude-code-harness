@@ -2,7 +2,7 @@
 
 Work flows through two human-gated planning levels and one unattended execution run per phase. Each level produces one document that the next level consumes; a consumer reads only its parent doc plus the standards it needs — never the full sprint tree. This is what enforces evolutionary design: sprint planning never sees data models; task planning never sees the whole sprint.
 
-In this toolchain the levels are driven by slash commands: `/plan-sprint` (G1), `/plan-phase` (G2), `/build-phase` (the unattended run to G3), plus `/maintain` (fix-lists, drift, one-shots) and `/architect` (architecture docs and design notes) outside the run.
+In this toolchain the levels are driven by slash commands: `/plan-sprint` (G1), `/plan-phase` (G2), `/build-phase` (the unattended run to G3), plus `/plan-dash` / `/build-dash` (standalone phase-sized work — see *Dashes*), `/maintain` (fix-lists, drift, one-shots) and `/architect` (architecture docs and design notes) outside the run.
 
 ## The three human gates
 
@@ -45,6 +45,24 @@ sprints/
 
 Paths are the contract. At any point inside a phase, only one task directory beyond the completed ones exists — the current one.
 
+## Dashes
+
+A **dash** is one phase's worth of work (3–6 tasks) with no sprint around it — a fix needing new tests, a small feature, a behavior-changing refactor. Too small for a dash → `/maintain`; too big → a sprint.
+
+- `/plan-dash` writes `dashes/NNNN-slug/dash.md` (phase shape, incl. **Behavior outline**) + an empty `learnings.md`, then stops; the developer edits the outline.
+- `/build-dash` runs the same per-task cycle as `/build-phase` (both read `~/.claude/procedures/task-cycle.md`), then `phase-reviewer` writes `## Dash review notes`; hard stop, the developer reviews and commits.
+- **Mutual exclusion**: a dash starts only while no phase is mid-build, and no phase is planned or built while a dash has tasks in flight — the two uncommitted diffs never mix. The status script's `Units:` line reports both.
+- Feed-forward: the next `/plan-sprint` reads the `learnings.md` of dashes approved since the previous sprint (tracked by `sprint.md`'s *Dash learnings read through*).
+
+```
+dashes/
+  README.md                   # Next dash number (own sequence)
+  NNNN-slug/
+    dash.md
+    learnings.md
+    task-NN-slug/{task.md,scenarios.md}
+```
+
 ## Feed-forward loop
 
 - **Inside a task** — the builder may append `## Discovered during TDD` scenarios (provenance-tagged, cap ~3; a discovery implying a contract change halts the run instead).
@@ -59,6 +77,8 @@ Paths are the contract. At any point inside a phase, only one task directory bey
 | `/plan-sprint` | [`project/roadmap.md`](../project/roadmap.md) (what the sprint is), [`project/purpose.md`](../project/purpose.md), [`project/architecture.md`](../project/architecture.md), previous sprint's `learnings.md`, the templates | `sprint.md` + empty `learnings.md`; sprint counter + roadmap *Next* rotation (G1) |
 | `/plan-phase` | the sprint's `sprint.md`, previous phase's *Outward* notes, [`project/architecture.md`](../project/architecture.md), the templates | one `phase.md` per run (G2) |
 | `/build-phase` | the active `phase.md` (Behavior outline + Task outline), previous task's *Outward* notes, [`project/standards/{tooling,testing}.md`](../project/standards/), the templates | one `task.md` + `scenarios.md` at a time; bookkeeping ticks; `learnings.md` feed-forward appends; dispatches everything below |
+| `/plan-dash` | `STATUS.md` (gate check), [`project/architecture.md`](../project/architecture.md), the templates | one `dashes/NNNN-slug/dash.md` + empty `learnings.md`; dash counter |
+| `/build-dash` | the dash's `dash.md`, previous task's *Outward* notes, [`project/standards/{tooling,testing}.md`](../project/standards/), the templates | same as `/build-phase`, inside the dash dir; feed-forward to the dash's `learnings.md` |
 | `/maintain` | `STATUS.md`, open fix-lists | nothing directly (scripts do bookkeeping; builders do the work) |
 | `/architect` | `project/*.md`, the codebase via scouts | [`project/architecture.md`](../project/architecture.md) + `project/design/*.md` |
 | `task-builder` | its brief, the task's `task.md` + `scenarios.md`, [`standards/{coding,testing,tooling}.md`](../project/standards/) | tests + production code; scenario checkboxes; `## Discovered during TDD` appends; its own fix-list ticks |
@@ -69,4 +89,4 @@ Paths are the contract. At any point inside a phase, only one task directory bey
 
 ## Status file
 
-[`STATUS.md`](../STATUS.md) answers "where did we stop?" at a glance — its *Next action* line names the command that owns the next step. It is **generated**: `bun ~/.claude/scripts/status.ts <project-root>` derives everything above the Notes section from the sprints tree (stages: `sprint-planning | phase-planning | task-planning | scenarios-design | tdd | validation | task-review | post-review-fixes | rework | phase-review | sprint-complete | idle`). The agents run the script at planning writes and task boundaries; the developer may run it anytime. Only the `## Notes` section is preserved verbatim — that's the developer's space. Never hand-edit the generated part; fix the underlying files instead.
+[`STATUS.md`](../STATUS.md) answers "where did we stop?" at a glance — its *Next action* line names the command that owns the next step. It is **generated**: `bun ~/.claude/scripts/status.ts <project-root>` derives everything above the Notes section from the sprints and dashes trees (stages: `sprint-planning | phase-planning | dash-planning | task-planning | scenarios-design | tdd | validation | task-review | post-review-fixes | rework | phase-review | dash-review | sprint-complete | idle`). The agents run the script at planning writes and task boundaries; the developer may run it anytime. Only the `## Notes` section is preserved verbatim — that's the developer's space. Never hand-edit the generated part; fix the underlying files instead.

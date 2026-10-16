@@ -1,8 +1,8 @@
 // Pure, deterministic logic behind `status.ts` — no filesystem access here, so
 // it is trivially testable: feed it in-memory documents, assert on the model.
 //
-// `status.ts` walks the `ai-assistance/sprints/` tree and hands us the raw
-// markdown of every sprint/phase/task doc as `ProjectInput`. We derive *where
+// `status.ts` walks the `ai-assistance/{sprints,dashes}/` trees and hands us the
+// raw markdown of every sprint/phase/dash/task doc as `ProjectInput`. We derive *where
 // the project stopped* (current sprint/phase/task + one workflow stage) and
 // render `STATUS.md`. Disk is the single source of truth; the only thing we
 // preserve verbatim from an existing STATUS.md is its `## Notes` section.
@@ -36,11 +36,18 @@
 //   phase verdict APPROVE WITH FIXES (fix-list closed) → phase-review (awaiting re-review)
 //   phase verdict APPROVE, more outline phases remain → phase-review (→ G3, next phase)
 //   phase verdict APPROVE, all outline phases done    → sprint-complete
+//
+// Dashes (ai-assistance/dashes/NNNN-slug/) run the same task-level mapping
+// with dash-planning / dash-review in place of the phase stages. The newest
+// un-approved dash takes the focus when it has tasks ("open"), or when it is
+// only planned and the sprint side sits at a gate.
 // ─────────────────────────────────────────────────────────────────────────
 
 export type Stage =
   | "sprint-planning"
   | "phase-planning"
+  | "dash-planning"
+  | "dash-review"
   | "task-planning"
   | "scenarios-design"
   | "tdd"
@@ -67,25 +74,43 @@ export interface SprintInput {
   sprintMd: string;
   phases: PhaseInput[];
 }
+export interface DashInput {
+  dir: string; // e.g. "0001-slug"
+  dashMd: string;
+  tasks: TaskInput[];
+}
 export interface ProjectInput {
   name: string;
   sprints: SprintInput[]; // sorted ascending by dir name
+  dashes?: DashInput[]; // sorted ascending by dir name
   existingStatusMd?: string;
   today: string; // YYYY-MM-DD
 }
 
+export type DashState = "none" | "planned" | "open";
+
 export interface StatusModel {
   nextSprintNumber: number; // the number the NEXT new sprint should take
+  nextDashNumber: number;
   stage: Stage;
   sprint: string; // display string or "—"
   phase: string;
+  dash: string;
   task: string;
   nextAction: string;
   completed: string[];
   inProgress: string[];
   upcoming: string[];
   sprintStatus: string[];
+  dashStatus: string[];
+  sprintAtGate: boolean; // false while a phase is mid-build
+  dashState: DashState; // of the newest dash
 }
+
+type SprintModel = Omit<
+  StatusModel,
+  "nextDashNumber" | "dash" | "dashStatus" | "sprintAtGate" | "dashState"
+>;
 
 // ── small markdown parse helpers ─────────────────────────────────────────
 
@@ -215,11 +240,213 @@ function pad4(n: number): string {
 
 // ── the derivation ───────────────────────────────────────────────────────
 
-export function deriveProject(input: ProjectInput): StatusModel {
-  const sprints = input.sprints;
+const UNIT = {
+  phase: {
+    name: "phase",
+    Name: "Phase",
+    heading: "Phase review notes",
+    build: "/build-phase",
+    planning: "phase-planning",
+    review: "phase-review",
+    planned: "Review the phase plan and Behavior outline (G2), then run /build-phase",
+  },
+  dash: {
+    name: "dash",
+    Name: "Dash",
+    heading: "Dash review notes",
+    build: "/build-dash",
+    planning: "dash-planning",
+    review: "dash-review",
+    planned: "Review the dash plan and Behavior outline, then run /build-dash",
+  },
+} as const;
 
-  if (sprints.length === 0) {
+interface Unit {
+  kind: keyof typeof UNIT;
+  label: string; // prefix for In-progress lines
+  shortLabel: string; // prefix for Completed lines
+  md: string;
+  tasks: TaskInput[];
+  upcomingAfterTasks: string[]; // shown while the unit review is pending
+}
+
+interface OpenUnit {
+  closed: false;
+  stage: Stage;
+  task: string;
+  nextAction: string;
+  completed: string[];
+  inProgress: string[];
+  upcoming: string[];
+}
+interface ClosedUnit {
+  closed: true;
+  task: string;
+  completed: string[];
+}
+
+/** Task- and unit-level derivation shared by phases and dashes. */
+function deriveUnit(u: Unit): OpenUnit | ClosedUnit {
+  const k = UNIT[u.kind];
+  const taskOutline = parseOutline(u.md, "Task outline");
+  const completed = u.tasks
+    .filter((t) => verdict(t.taskMd, "Task review notes") === "APPROVE")
+    .map((t) => `${u.shortLabel}/${t.dir} — ✅`);
+
+  // Unit planned, no tasks yet → awaiting its gate review / build.
+  if (u.tasks.length === 0) {
     return {
+      closed: false,
+      stage: k.planning,
+      task: "—",
+      nextAction: k.planned,
+      completed: [],
+      inProgress: [`${u.label} — ${k.planning}`],
+      upcoming: taskOutline,
+    };
+  }
+
+  const curTask = u.tasks[u.tasks.length - 1];
+  const tVerdict = verdict(curTask.taskMd, "Task review notes");
+  const type = taskType(curTask.taskMd);
+
+  const open = (stage: Stage, nextAction: string, upcoming: string[] = []): OpenUnit => ({
+    closed: false,
+    stage,
+    task: curTask.dir,
+    nextAction,
+    completed,
+    inProgress: [`${u.label}/${curTask.dir} — ${stage}`],
+    upcoming,
+  });
+
+  // ── current task not yet closed ──
+  if (tVerdict === "REWORK") {
+    return open("rework", `Task REWORK — developer decision; resume via ${k.build} or /maintain`);
+  }
+  if (tVerdict === "APPROVE WITH FIXES") {
+    if (hasOpenFixList(curTask.taskMd)) {
+      return open("post-review-fixes",
+        `Work the task fix-list (bundled tidy pass via ${k.build} or /maintain), then re-review`);
+    }
+    // No open items, but the task is NOT closed — the mandatory re-review is
+    // still pending (or, if the reviewer never wrote a fix-list, the
+    // bookkeeping itself needs attention).
+    return open("task-review",
+      hasFixList(curTask.taskMd)
+        ? "Task fix-list worked — awaiting the re-review verdict"
+        : "APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping");
+  }
+  if (tVerdict === null) {
+    // task open — sub-stage from artifacts
+    if (type === "validator") {
+      const done = doneWhenProgress(curTask.taskMd);
+      if (done.total > 0 && done.checked >= done.total) {
+        return open("task-review", "Validator checklist green — awaiting task review");
+      }
+      return open("validation", "Drive the validator checklist green");
+    }
+    // tdd or unset
+    if (curTask.scenariosMd === undefined) {
+      return type === "tdd"
+        ? open("scenarios-design", "Design scenarios for the current task")
+        : open("task-planning", "Finish planning the current task");
+    }
+    const sc = countCheckboxes(curTask.scenariosMd);
+    if (sc.total > 0 && sc.checked >= sc.total) {
+      return open("task-review", "All scenarios green — awaiting task review");
+    }
+    return open("tdd", `Run the TDD loop (${sc.checked}/${sc.total} scenarios green)`);
+  }
+
+  // ── current task APPROVE'd → look up a level ──
+  const builtTasks = u.tasks.length;
+  if (taskOutline.length > 0 && builtTasks < taskOutline.length) {
+    return open("task-planning",
+      `Plan the next task (${builtTasks}/${taskOutline.length} built)`,
+      taskOutline.slice(builtTasks));
+  }
+
+  // All outline tasks built and the last is APPROVE → unit-level.
+  const uVerdict = verdict(u.md, k.heading);
+  if (uVerdict === "REWORK") {
+    return open("rework", `${k.Name} REWORK — developer decision; resume via ${k.build} or /maintain`);
+  }
+  if (uVerdict === "APPROVE WITH FIXES") {
+    if (hasOpenFixList(u.md)) {
+      return open("post-review-fixes",
+        `Work the ${k.name} fix-list (bundled tidy pass via ${k.build} or /maintain), then re-review`);
+    }
+    // No open items, but the unit is still open — re-review pending (or the
+    // reviewer never wrote a fix-list and the bookkeeping needs attention).
+    return open(k.review,
+      hasFixList(u.md)
+        ? `${k.Name} fix-list worked — awaiting the ${k.name} re-review verdict`
+        : `${k.Name} APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping`,
+      u.upcomingAfterTasks);
+  }
+  if (uVerdict === "APPROVE") return { closed: true, task: curTask.dir, completed };
+
+  // Tasks all done but the unit review not yet written.
+  return open(k.review, `All tasks closed — run/await the ${k.name} review`, u.upcomingAfterTasks);
+}
+
+export function deriveProject(input: ProjectInput): StatusModel {
+  const { model, atGate } = deriveSprints(input.sprints);
+
+  const dashes = input.dashes ?? [];
+  const dashNums = dashes.map((d) => sprintNumber(d.dir)).filter((n) => !isNaN(n));
+  const nextDashNumber = (dashNums.length ? Math.max(...dashNums) : dashes.length) + 1;
+  const dashStatus = dashes.map((d) => {
+    const outline = parseOutline(d.dashMd, "Task outline").length;
+    const approved = verdict(d.dashMd, UNIT.dash.heading) === "APPROVE";
+    const marker = approved ? "✅" : d.tasks.length > 0 ? "🔄" : "❌";
+    return `${d.dir} — ${marker} (${d.tasks.length}/${outline || "?"} tasks planned${approved ? ", approved" : ""})`;
+  });
+
+  const cur = dashes[dashes.length - 1];
+  const dashState: DashState =
+    !cur || verdict(cur.dashMd, UNIT.dash.heading) === "APPROVE"
+      ? "none"
+      : cur.tasks.length > 0
+        ? "open"
+        : "planned";
+
+  const full: StatusModel = {
+    ...model,
+    nextDashNumber,
+    dash: dashState === "none" ? "—" : cur.dir,
+    dashStatus,
+    sprintAtGate: atGate,
+    dashState,
+  };
+
+  const dashFocus = dashState === "open" || (dashState === "planned" && atGate);
+  if (!dashFocus) return full;
+
+  const d = deriveUnit({
+    kind: "dash",
+    label: `dashes/${cur.dir}`,
+    shortLabel: `dashes/${cur.dir}`,
+    md: cur.dashMd,
+    tasks: cur.tasks,
+    upcomingAfterTasks: [],
+  });
+  if (d.closed) return full; // unreachable: dashState excludes APPROVE
+  return {
+    ...full,
+    stage: d.stage,
+    task: d.task,
+    nextAction: d.nextAction,
+    completed: d.completed,
+    inProgress: d.inProgress,
+    upcoming: d.upcoming,
+  };
+}
+
+function deriveSprints(sprints: SprintInput[]): { model: SprintModel; atGate: boolean } {
+  if (sprints.length === 0) {
+    return { atGate: true, model: {
       nextSprintNumber: 1,
       stage: "idle",
       sprint: "—",
@@ -230,7 +457,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
       inProgress: [],
       upcoming: [],
       sprintStatus: [],
-    };
+    } };
   }
 
   const nums = sprints.map((s) => sprintNumber(s.dir)).filter((n) => !isNaN(n));
@@ -265,7 +492,7 @@ export function deriveProject(input: ProjectInput): StatusModel {
 
   // Sprint planned, no phases yet → awaiting G1 review / first phase plan.
   if (cur.phases.length === 0) {
-    return {
+    return { atGate: true, model: {
       ...base,
       stage: "sprint-planning",
       phase: "—",
@@ -274,148 +501,56 @@ export function deriveProject(input: ProjectInput): StatusModel {
       completed: [],
       inProgress: [`${cur.dir} — sprint-planning`],
       upcoming: phaseOutline,
-    };
+    } };
   }
 
   const curPhase = cur.phases[cur.phases.length - 1];
-  const taskOutline = parseOutline(curPhase.phaseMd, "Task outline");
-  const completedTasks = curPhase.tasks
-    .filter((t) => verdict(t.taskMd, "Task review notes") === "APPROVE")
-    .map((t) => `${curPhase.dir}/${t.dir} — ✅`);
-
-  // Phase planned, no tasks yet → awaiting G2 review / build.
-  if (curPhase.tasks.length === 0) {
-    return {
-      ...base,
-      stage: "phase-planning",
-      phase: curPhase.dir,
-      task: "—",
-      nextAction:
-        "Review the phase plan and Behavior outline (G2), then run /build-phase",
-      completed: [],
-      inProgress: [`${cur.dir}/${curPhase.dir} — phase-planning`],
-      upcoming: taskOutline,
-    };
-  }
-
-  const curTask = curPhase.tasks[curPhase.tasks.length - 1];
-  const tVerdict = verdict(curTask.taskMd, "Task review notes");
-  const type = taskType(curTask.taskMd);
-
-  const finish = (stage: Stage, task: string, nextAction: string, upcoming: string[]) => ({
-    ...base,
-    stage,
-    phase: curPhase.dir,
-    task,
-    nextAction,
-    completed: completedTasks,
-    inProgress: [`${cur.dir}/${curPhase.dir}/${task} — ${stage}`],
-    upcoming,
+  const remainingPhases = phaseOutline.slice(cur.phases.length);
+  const p = deriveUnit({
+    kind: "phase",
+    label: `${cur.dir}/${curPhase.dir}`,
+    shortLabel: curPhase.dir,
+    md: curPhase.phaseMd,
+    tasks: curPhase.tasks,
+    upcomingAfterTasks: remainingPhases,
   });
 
-  // ── current task not yet closed ──
-  if (tVerdict === "REWORK") {
-    return finish("rework", curTask.dir,
-      "Task REWORK — developer decision; resume via /build-phase or /maintain", []);
-  }
-  if (tVerdict === "APPROVE WITH FIXES") {
-    if (hasOpenFixList(curTask.taskMd)) {
-      return finish("post-review-fixes", curTask.dir,
-        "Work the task fix-list (bundled tidy pass via /build-phase or /maintain), then re-review", []);
-    }
-    // No open items, but the task is NOT closed — the mandatory re-review is
-    // still pending (or, if the reviewer never wrote a fix-list, the
-    // bookkeeping itself needs attention).
-    return finish("task-review", curTask.dir,
-      hasFixList(curTask.taskMd)
-        ? "Task fix-list worked — awaiting the re-review verdict"
-        : "APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping", []);
-  }
-  if (tVerdict === null) {
-    // task open — sub-stage from artifacts
-    if (type === "validator") {
-      const done = doneWhenProgress(curTask.taskMd);
-      if (done.total > 0 && done.checked >= done.total) {
-        return finish("task-review", curTask.dir,
-          "Validator checklist green — awaiting task review", []);
-      }
-      return finish("validation", curTask.dir,
-        "Drive the validator checklist green", []);
-    }
-    // tdd or unset
-    if (curTask.scenariosMd === undefined) {
-      const stage: Stage = type === "tdd" ? "scenarios-design" : "task-planning";
-      const next =
-        type === "tdd"
-          ? "Design scenarios for the current task"
-          : "Finish planning the current task";
-      return finish(stage, curTask.dir, next, []);
-    }
-    const sc = countCheckboxes(curTask.scenariosMd);
-    if (sc.total > 0 && sc.checked >= sc.total) {
-      return finish("task-review", curTask.dir,
-        "All scenarios green — awaiting task review", []);
-    }
-    return finish("tdd", curTask.dir,
-      `Run the TDD loop (${sc.checked}/${sc.total} scenarios green)`, []);
-  }
-
-  // ── current task APPROVE'd → look up a level ──
-  const builtTasks = curPhase.tasks.length;
-  if (taskOutline.length > 0 && builtTasks < taskOutline.length) {
-    const remaining = taskOutline.slice(builtTasks);
-    return finish("task-planning", curTask.dir,
-      `Plan the next task (${builtTasks}/${taskOutline.length} built)`, remaining);
-  }
-
-  // All outline tasks built and the last is APPROVE → phase-level.
-  const pVerdict = verdict(curPhase.phaseMd, "Phase review notes");
-  const remainingPhases = phaseOutline.slice(cur.phases.length);
-  if (pVerdict === "REWORK") {
-    return finish("rework", curTask.dir,
-      "Phase REWORK — developer decision; resume via /build-phase or /maintain", []);
-  }
-  if (pVerdict === "APPROVE WITH FIXES") {
-    if (hasOpenFixList(curPhase.phaseMd)) {
-      return finish("post-review-fixes", curTask.dir,
-        "Work the phase fix-list (bundled tidy pass via /build-phase or /maintain), then re-review", []);
-    }
-    // No open items, but the phase is still open — re-review pending (or the
-    // reviewer never wrote a fix-list and the bookkeeping needs attention).
-    return finish("phase-review", curTask.dir,
-      hasFixList(curPhase.phaseMd)
-        ? "Phase fix-list worked — awaiting the phase re-review verdict"
-        : "Phase APPROVE WITH FIXES recorded without a fix-list — re-review or fix the bookkeeping", remainingPhases);
-  }
-  if (pVerdict === "APPROVE") {
-    if (phaseOutline.length > 0 && cur.phases.length >= phaseOutline.length) {
-      return {
-        ...base,
-        stage: "sprint-complete",
-        phase: curPhase.dir,
-        task: curTask.dir,
-        nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} with /plan-sprint (see roadmap.md)`,
-        completed: completedTasks,
-        inProgress: [],
-        upcoming: [],
-      };
-    }
-    return {
+  if (!p.closed) {
+    return { atGate: p.stage === "phase-planning", model: {
       ...base,
-      stage: "phase-review",
+      stage: p.stage,
       phase: curPhase.dir,
-      task: curTask.dir,
-      nextAction:
-        "Review the phase outcome (G3), then run /plan-phase for the next phase",
-      completed: completedTasks,
-      inProgress: [`${cur.dir}/${curPhase.dir} — phase-review (done)`],
-      upcoming: remainingPhases,
-    };
+      task: p.task,
+      nextAction: p.nextAction,
+      completed: p.completed,
+      inProgress: p.inProgress,
+      upcoming: p.upcoming,
+    } };
   }
 
-  // Tasks all done but phase review not yet written.
-  return finish("phase-review", curTask.dir,
-    "All tasks closed — run/await the phase review", remainingPhases);
+  if (phaseOutline.length > 0 && cur.phases.length >= phaseOutline.length) {
+    return { atGate: true, model: {
+      ...base,
+      stage: "sprint-complete",
+      phase: curPhase.dir,
+      task: p.task,
+      nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} with /plan-sprint (see roadmap.md)`,
+      completed: p.completed,
+      inProgress: [],
+      upcoming: [],
+    } };
+  }
+  return { atGate: true, model: {
+    ...base,
+    stage: "phase-review",
+    phase: curPhase.dir,
+    task: p.task,
+    nextAction:
+      "Review the phase outcome (G3), then run /plan-phase for the next phase",
+    completed: p.completed,
+    inProgress: [`${cur.dir}/${curPhase.dir} — phase-review (done)`],
+    upcoming: remainingPhases,
+  } };
 }
 
 // ── STATUS.md rendering ──────────────────────────────────────────────────
@@ -444,6 +579,7 @@ export function renderStatus(input: ProjectInput, model: StatusModel): string {
 
 **Sprint**: ${model.sprint}
 **Phase**: ${model.phase}
+**Dash**: ${model.dash}
 **Task**: ${model.task}
 **Stage**: ${model.stage}
 **Next action**: ${model.nextAction}
@@ -465,10 +601,14 @@ ${bullets(model.upcoming, "(nothing queued)")}
 
 ${bullets(model.sprintStatus, "(no sprints yet)")}
 
+## Dash status
+
+${bullets(model.dashStatus, "(no dashes yet)")}
+
 ${notes}`;
 }
 
-// ── sprint-counter reconciliation (sprints/README.md) ─────────────────────
+// ── counter reconciliation (sprints/README.md, dashes/README.md) ──────────
 
 export interface CounterResult {
   changed: boolean;

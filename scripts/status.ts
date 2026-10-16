@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-// Regenerate ai-assistance/STATUS.md (and reconcile the sprint counter in
-// sprints/README.md) deterministically from the sprints tree.
+// Regenerate ai-assistance/STATUS.md (and reconcile the sprint and dash
+// counters in sprints/README.md and dashes/README.md) deterministically from
+// the sprints and dashes trees.
 //
 //   bun ~/.claude/scripts/status.ts [project-root]     (default: cwd)
 //
@@ -14,6 +15,7 @@ import {
   deriveProject,
   reconcileCounter,
   renderStatus,
+  type DashInput,
   type PhaseInput,
   type ProjectInput,
   type SprintInput,
@@ -23,6 +25,7 @@ import {
 const root = resolve(process.argv[2] ?? process.cwd());
 const aiDir = join(root, "ai-assistance");
 const sprintsDir = join(aiDir, "sprints");
+const dashesDir = join(aiDir, "dashes");
 
 if (!existsSync(aiDir)) {
   console.error(`no ai-assistance/ under ${root} — nothing to sync`);
@@ -61,18 +64,25 @@ const dirs = (path: string, pattern: RegExp): string[] => {
 const readIf = (path: string): string | undefined =>
   existsSync(path) ? readFileSync(path, "utf8") : undefined;
 
+const tasksOf = (unitPath: string): TaskInput[] =>
+  dirs(unitPath, /^task-\d{2,}-.+/).map((taskDir) => ({
+    dir: taskDir,
+    taskMd: readIf(join(unitPath, taskDir, "task.md")) ?? "",
+    scenariosMd: readIf(join(unitPath, taskDir, "scenarios.md")),
+  }));
+
 const sprints: SprintInput[] = dirs(sprintsDir, /^\d{4}-.+/).map((sprintDir) => {
   const sprintPath = join(sprintsDir, sprintDir);
   const phases: PhaseInput[] = dirs(sprintPath, /^phase-\d{2,}-.+/).map((phaseDir) => {
     const phasePath = join(sprintPath, phaseDir);
-    const tasks: TaskInput[] = dirs(phasePath, /^task-\d{2,}-.+/).map((taskDir) => ({
-      dir: taskDir,
-      taskMd: readIf(join(phasePath, taskDir, "task.md")) ?? "",
-      scenariosMd: readIf(join(phasePath, taskDir, "scenarios.md")),
-    }));
-    return { dir: phaseDir, phaseMd: readIf(join(phasePath, "phase.md")) ?? "", tasks };
+    return { dir: phaseDir, phaseMd: readIf(join(phasePath, "phase.md")) ?? "", tasks: tasksOf(phasePath) };
   });
   return { dir: sprintDir, sprintMd: readIf(join(sprintPath, "sprint.md")) ?? "", phases };
+});
+
+const dashes: DashInput[] = dirs(dashesDir, /^\d{4}-.+/).map((dashDir) => {
+  const dashPath = join(dashesDir, dashDir);
+  return { dir: dashDir, dashMd: readIf(join(dashPath, "dash.md")) ?? "", tasks: tasksOf(dashPath) };
 });
 
 const statusPath = join(aiDir, "STATUS.md");
@@ -91,6 +101,7 @@ const today = [
 const input: ProjectInput = {
   name: projectName,
   sprints,
+  dashes,
   existingStatusMd,
   today,
 };
@@ -100,23 +111,25 @@ const rendered = renderStatus(input, model);
 const statusChanged = rendered !== existingStatusMd;
 if (statusChanged) writeFileSync(statusPath, rendered);
 
-let counterReport = "unchanged";
-const readmePath = join(sprintsDir, "README.md");
-const readme = readIf(readmePath);
-if (readme !== undefined && sprints.length > 0) {
-  const counter = reconcileCounter(readme, model.nextSprintNumber);
-  if (counter.changed) {
-    writeFileSync(readmePath, counter.content);
-    counterReport = `wrote ${counter.from} → ${counter.to}`;
-  }
-}
+const syncCounter = (readmePath: string, count: number, next: number): string => {
+  const readme = readIf(readmePath);
+  if (readme === undefined || count === 0) return "unchanged";
+  const counter = reconcileCounter(readme, next);
+  if (!counter.changed) return "unchanged";
+  writeFileSync(readmePath, counter.content);
+  return `wrote ${counter.from} → ${counter.to}`;
+};
+const sprintCounter = syncCounter(join(sprintsDir, "README.md"), sprints.length, model.nextSprintNumber);
+const dashCounter = syncCounter(join(dashesDir, "README.md"), dashes.length, model.nextDashNumber);
 
 console.log(
   [
     `STATUS sync: ${projectName}`,
     `STATUS.md: ${statusChanged ? "wrote" : "unchanged — already accurate"}`,
-    `Sprint counter: ${counterReport}`,
-    `Stage: ${model.stage} | Sprint: ${model.sprint} | Phase: ${model.phase} | Task: ${model.task}`,
+    `Sprint counter: ${sprintCounter}`,
+    `Dash counter: ${dashCounter}`,
+    `Stage: ${model.stage} | Sprint: ${model.sprint} | Phase: ${model.phase} | Dash: ${model.dash} | Task: ${model.task}`,
+    `Units: phase ${model.sprintAtGate ? "at-gate" : "mid-build"} | dash ${model.dashState}`,
     `Next action: ${model.nextAction}`,
   ].join("\n"),
 );

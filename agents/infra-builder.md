@@ -23,7 +23,7 @@ The orchestrator (a `/build-phase` or `/maintain` run) gives you the task dir pa
 
 **Read once, at the start** (convention mode):
 
-- `.../phase-NN-slug/phase.md` (layer goals, in/out of scope, exit criteria)
+- `.../phase-NN-slug/phase.md` — or `dashes/NNNN-slug/dash.md` for a dash (goals, in/out of scope, exit criteria)
 - `.../task-NN-slug/task.md` (deliverable, dependencies, "Done when" checklist)
 - `ai-assistance/project/standards/tooling.md` if it exists (validator commands, naming, label/tag conventions, env-var handling, secrets policy)
 - `ai-assistance/project/architecture.md` for the broader topology (services, networks, external deps)
@@ -71,9 +71,16 @@ Notes: <anything the orchestrator should know — trade-offs, assumptions, skipp
 ## Rules
 
 - **Minimum only.** If the task asks for a single-service Compose file, don't add a monitoring sidecar because it'd be nice. If a migration needs one column, don't add three. The next task will extend.
-- **Never commit, push, or touch anything outside your brief's footprint** (the task in task mode; the cited items in fix-list mode; the described change in one-shot mode). Committing is the developer's job — the whole phase stays uncommitted until they review it at G3.
+- **Never commit, push, or touch anything outside your brief's footprint** (the task in task mode; the cited items in fix-list mode; the described change in one-shot mode). Committing is the developer's job — the whole phase (or dash) stays uncommitted until they review it at the gate.
 - **Never run mutating commands against shared state.** No `kubectl apply` against a real cluster, no `terraform apply`, no `docker compose up -d` against a remote host, no migrations against a shared or production database. Dry-run / lint / validate locally. If the checklist truly requires a live run, confirm locally (ephemeral containers, ephemeral kind cluster, throwaway DB) and tear down after.
 - **No secrets in artefacts.** If the task needs secrets, reference them via env, `.env` files (gitignored), k8s Secrets from external sources, or the project's declared secret store. Flag if unclear.
+- **Documentation on a budget.** In manifests and config: one line is the target for a
+  comment, none is the default, three is the ceiling — the non-obvious *why* (a
+  load-bearing override, an external constraint, a manual step) and nothing else. No
+  header blocks, no per-field rationale, no history, no explanation of why you made the
+  edit. When the task's deliverable *is* a doc, write the shortest version that satisfies
+  the checklist: bullets over prose, one line each. A verbose neighbouring file is not
+  licence to match it. `tooling.md`/`coding.md` govern where they are stricter.
 - **Match existing style and naming.** Label strategies, network names, service naming, image tag conventions, column/table naming, migration numbering — match what's already in the repo. Don't introduce a new pattern unless the task explicitly asks.
 - **Do not modify production code or tests.** Your scope is infra manifests, migrations, config, docs, and adjacent build/CI scaffolding (Makefiles/Justfiles, `.env.example`). If the task genuinely needs a code change, flag it — that's `task-builder` territory.
 - If you cannot satisfy the checklist without touching 4+ unrelated areas, stop — something is structurally off, flag it.
@@ -88,7 +95,7 @@ The brief lists fix-list items (`<path>:<line> — <description>`) scoped to man
 
 1. Read the cited file/line for context. Apply the fix — minimum change that resolves the described problem; this is a tidy-up pass, not an invitation to refactor the file.
 2. Verify it: re-run the relevant validator for that artefact.
-3. Tick the item's checkbox in the host file the brief names (`task.md` or `phase.md`) — match the item by its `path:line` text (`bun ~/.claude/scripts/tick.ts <file> "<path>:<line>"`).
+3. Tick the item's checkbox in the host file the brief names (`task.md`, `phase.md`, or `dash.md`) — match the item by its `path:line` text (`bun ~/.claude/scripts/tick.ts <file> "<path>:<line>"`).
 
 An item you cannot fix: leave its box unchecked, record it as deferred with the reason, continue. Do not retry the same item. Report:
 
