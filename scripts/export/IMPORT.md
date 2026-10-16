@@ -2,7 +2,8 @@
 
 This bundle installs a Claude Code development-workflow harness into `~/.claude/`. The
 workflow is a sprint → phase → task planning chain with three human review gates (G1/G2/G3)
-and an unattended build run between the last two; all state lives on disk under a project's
+and an unattended build run between the last two, plus standalone phase-sized **dashes**
+(`/plan-dash` → `/build-dash`) outside any sprint; all state lives on disk under a project's
 `ai-assistance/` tree.
 
 **You are the installing agent.** Work through the steps below in order. **Recon first and
@@ -128,7 +129,7 @@ back those up before overwriting so local edits are never silently lost. Files p
    `bun ~/.claude/scripts/scaffold-ai-assistance.ts <project-dir>`), then fill
    `ai-assistance/project/standards/tooling.md` first, then the rest of `project/`.
 2. **Permissions for unattended runs**: the merged `settings.harness.json` covers the harness
-   scripts, read-only git, and common test/build/lint/format commands — but `/build-phase` also
+   scripts, read-only git, and common test/build/lint/format commands — but `/build-phase` and `/build-dash` also
    runs *your project's* quality-gate and validator commands itself. Before the first unattended
    run, allowlist those project-specific commands (the ones named in the scaffolded `tooling.md`)
    in the project's `.claude/settings.json`, or the run will stall on approval prompts.

@@ -2,24 +2,26 @@
 
 A sprint → phase → task development workflow for Claude Code: two human-gated planning
 levels (`/plan-sprint` → G1, `/plan-phase` → G2), one unattended build run per phase
-(`/build-phase` → G3), plus `/maintain` (fix-lists, drift, one-shots) and `/architect`
-(architecture docs and design notes). Six subagents do the work: `explorer` and
+(`/build-phase` → G3), plus the **dash** — a standalone, phase-sized unit outside any
+sprint (`/plan-dash` → review, `/build-dash` → review) — `/maintain` (fix-lists, drift,
+one-shots) and `/architect` (architecture docs and design notes). Six subagents do the work: `explorer` and
 `seam-mapper` scout read-only, `task-builder` and `infra-builder` write source/artefacts,
 `task-reviewer` and `phase-reviewer` review. All project state lives on disk in each
 project's `ai-assistance/` tree; deterministic bookkeeping runs on Bun scripts.
 
-**Agents never commit.** A phase run leaves its changes uncommitted; the developer reviews
-the diff at G3 and commits.
+**Agents never commit.** A phase or dash run leaves its changes uncommitted; the developer
+reviews the diff at the closing gate and commits.
 
 ## What's tracked here
 
 - `CLAUDE.md` — cross-cutting house rules for the workflow
-- `commands/` — the five slash commands
+- `commands/` — the seven slash commands
 - `agents/` — the six subagents
-- `skills/scaffold-ai-assistance/` — seeds a project's `ai-assistance/` tree
+- `procedures/task-cycle.md` — the per-task cycle shared by `/build-phase` and `/build-dash`
+- `skills/scaffold-ai-assistance/` — seeds (or `--upgrade`s) a project's `ai-assistance/` tree
 - `scripts/` — `status.ts` (derive STATUS.md), `tick.ts` (checkbox bookkeeping:
-  tick / `--untick` / `--strike`), `scaffold-ai-assistance.ts`, `export-bundle.ts`
-  (+ `bun test` suites under `scripts/`)
+  tick / `--untick` / `--strike`), `scaffold-ai-assistance.ts`, `export-bundle.ts`,
+  `export-plugin.ts` (regenerate the `sac` plugin) (+ `bun test` suites under `scripts/`)
 - `templates/ai-assistance/` — the language-agnostic seed the scaffold copies
 - `settings.json` — permissions (harness scripts, tests/lint/build, read-only git;
   `git commit`/`git push` denied by design)
@@ -47,7 +49,13 @@ or the leakage audit finds personal paths/secrets.
 3. `/plan-phase` → review `phase.md`, edit its **Behavior outline** (G2).
 4. `/build-phase` → unattended run; at G3 review the outcome **and the uncommitted
    diff**, commit it yourself, back to step 3.
-5. `/maintain` for leftovers; `/architect` for design work.
+5. Outside a sprint, for phase-sized work (3–6 tasks): `/plan-dash <what>` → edit the
+   dash's Behavior outline → `/build-dash` → review the uncommitted diff and commit.
+   Smaller → `/maintain`; bigger → a sprint. A dash and a mid-build phase never overlap.
+6. `/maintain` for leftovers; `/architect` for design work.
+
+After a harness update, bring an existing project up to the current seed (e.g. the
+`dashes/` tree) with `bun ~/.claude/scripts/scaffold-ai-assistance.ts <project-dir> --upgrade`.
 
 `ai-assistance/STATUS.md` (regenerate: `bun ~/.claude/scripts/status.ts <project-root>`)
 always answers "where did we stop, and which command is next".
