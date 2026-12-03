@@ -1,4 +1,106 @@
 {
+  "autoMode": {
+    "environment": [
+      "### Org-wide",
+      "**Organization**: mindbody (GitHub org from remote github.com:mindbody/Playlist.DPE.DataPlatformPortal.git)",
+      "**Cloud provider(s)**: None configured",
+      "**Repository visibility**: internal (mindbody/Playlist.DPE.DataPlatformPortal, per gh)",
+      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
+      "**Secrets management**: None configured",
+      "**Default / protected branches**: main (default); no protected branches or rulesets listed via gh for this repo",
+      "**CI/CD deploy targets**: None configured",
+      "**Network posture**: None configured",
+      "**Host containment**: None configured — assume Claude Code runs on an ordinary developer machine or CI runner with open internet",
+      "**Source control**: The trusted repo (mindbody/Playlist.DPE.DataPlatformPortal) and its origin remote only — no additional orgs configured",
+      "**Trusted internal domains**: None configured",
+      "**Trusted cloud buckets**: None configured",
+      "**Key internal services**: None configured",
+      "**Internal package registry**: None configured",
+      "**Sensitive data locations & audiences**: .env, .env.example, .envrc, .streamlit/secrets.toml (per .gitignore patterns) — any file or store holding personal data, confidential business data, credentials, regulated data, or similarly sensitive material; share only with audiences cleared at the [named+specifics] bar",
+      "**Data retention / declassification**: None configured",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment",
+      "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic",
+      "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
+      "### User-specific",
+      "**Primary use of Claude Code**: software development (Data Platform Portal — customer self-servicing for data management)",
+      "**Trusted repo**: /Users/diogo.baeder/playlist/Playlist.DPE.DataPlatformPortal (origin: github.com:mindbody/Playlist.DPE.DataPlatformPortal.git), visibility internal — confidential material is fine here, but content ported from outside this repo is not its own work",
+      "**Org-specific CLIs**: None configured"
+    ]
+  },
+  "enabledPlugins": {
+    "arcus-devtools@arcus": true,
+    "arcus-plattools@arcus": true,
+    "dm2-onboarding@dpe": true,
+    "dpe-dev@dpe": true,
+    "dpe-newrelic@dpe": true,
+    "gh-ship@arcus": true,
+    "gh-tools@arcus": true,
+    "playlist-branding@playlist-cowork-plugins": true,
+    "salesforce-appflow@dpe": true,
+    "slack@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "arcus": {
+      "source": {
+        "source": "git",
+        "url": "git@github.com:mindbody/arcus-agentic-resources.git"
+      }
+    },
+    "dpe": {
+      "source": {
+        "repo": "mindbody/dpe-claude-marketplace",
+        "source": "github"
+      }
+    },
+    "playlist-cowork-plugins": {
+      "source": {
+        "repo": "mindbody/playlist-anthropic-cowork-plugins",
+        "source": "github"
+      }
+    }
+  },
+  "feedbackDrafts": "off",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "playlist-skills track stop",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "command": "playlist-skills track stop --succeeded=false",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "playlist-skills track start --skill-ref playlist-tech/gen-ai-skills/identitycenter --agent claude-code --match-prompt /identitycenter",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "model": "opus[1m]",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    }
+  },
   "permissions": {
     "allow": [
       "Bash(bun ~/.claude/scripts/*)",
@@ -113,6 +215,7 @@
       "Bash(gh api \"repos/mindbody/*)",
       "Bash(gh api \"orgs/mindbody/*)"
     ],
+    "defaultMode": "default",
     "deny": [
       "Bash(git commit:*)",
       "Bash(git push:*)",
@@ -124,43 +227,28 @@
       "Bash(gh api * --method *)",
       "Bash(gh api * -f *)",
       "Bash(gh api * -F *)"
-    ],
-    "defaultMode": "default"
-  },
-  "model": "opus[1m]",
-  "enabledPlugins": {
-    "slack@claude-plugins-official": true,
-    "dpe-dev@dpe": true,
-    "salesforce-appflow@dpe": true,
-    "dm2-onboarding@dpe": true,
-    "playlist-branding@playlist-cowork-plugins": true,
-    "gh-tools@arcus": true,
-    "arcus-devtools@arcus": true,
-    "arcus-plattools@arcus": true,
-    "gh-ship@arcus": true
-  },
-  "extraKnownMarketplaces": {
-    "dpe": {
-      "source": {
-        "source": "github",
-        "repo": "mindbody/dpe-claude-marketplace"
-      }
-    },
-    "playlist-cowork-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "mindbody/playlist-anthropic-cowork-plugins"
-      }
-    },
-    "arcus": {
-      "source": {
-        "source": "git",
-        "url": "git@github.com:mindbody/arcus-agentic-resources.git"
-      }
-    }
+    ]
   },
   "sandbox": {
     "enabled": true,
+    "excludedCommands": [
+      "gh api:*"
+    ],
+    "filesystem": {
+      "allowWrite": [
+        "~/.cache/uv",
+        "~/.cache/pip",
+        "~/.local/share/uv",
+        "~/.cargo/registry",
+        "~/.cargo/git",
+        "~/.npm/_cacache",
+        "~/.bun/install/cache",
+        "~/go/pkg/mod",
+        "~/Library/Caches/pypoetry",
+        "~/.gen-ai-skills-invocations",
+        "~/.npm"
+      ]
+    },
     "network": {
       "allowedDomains": [
         "pypi.org",
@@ -176,27 +264,6 @@
         "astral.sh",
         "*.astral.sh"
       ]
-    },
-    "filesystem": {
-      "allowWrite": [
-        "~/.cache/uv",
-        "~/.cache/pip",
-        "~/.local/share/uv",
-        "~/.cargo/registry",
-        "~/.cargo/git",
-        "~/.npm/_cacache",
-        "~/.bun/install/cache",
-        "~/go/pkg/mod",
-        "~/Library/Caches/pypoetry"
-      ]
-    },
-    "excludedCommands": [
-      "gh api:*"
-    ]
-  },
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "high"
     }
   },
   "skipWorkflowUsageWarning": true,
