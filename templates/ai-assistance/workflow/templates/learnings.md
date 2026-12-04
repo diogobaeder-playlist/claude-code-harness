@@ -1,10 +1,10 @@
 # Learnings: [Sprint or Dash Name]
 
-**Sprint**: `sprints/NNNN-slug/sprint.md` (or **Dash**: `dashes/NNNN-slug/dash.md`)
+**Sprint**: `sprints/<id>-slug/sprint.md` (or **Dash**: `dashes/<id>-slug/dash.md`)
 
 > Append-only log of things the sprint (or dash) **taught us** that weren't known at planning time: wrong assumptions, library quirks, hardware constraints, tooling gotchas, fixtures worth keeping, scenarios that belong to a future sprint. Populated by the reviewers and by the developer during the run.
 >
-> This file exists to close the feed-forward loop across sprints. When the **next** sprint is planned (`/plan-sprint`, or whatever drives sprint planning in your toolchain), the **previous** sprint's `learnings.md` — and those of dashes closed since — are read as input.
+> This file exists to close the feed-forward loop across sprints. When a later sprint or dash is planned, every closed unit's `learnings.md` not yet recorded in some unit's *Learnings read* (the status script's *Unread learnings*) is read as input.
 
 ## Corrections
 

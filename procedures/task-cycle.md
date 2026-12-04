@@ -4,7 +4,7 @@ The calling command defines the **unit** it runs and binds these terms:
 
 | Term | `/build-phase` | `/build-dash` |
 |---|---|---|
-| unit dir | `sprints/NNNN-slug/phase-NN-slug/` | `dashes/NNNN-slug/` |
+| unit dir | `sprints/<id>-slug/phase-NN-slug/` | `dashes/<id>-slug/` |
 | unit doc | that dir's `phase.md` | that dir's `dash.md` |
 | review heading | `## Phase review notes` | `## Dash review notes` |
 | unit learnings | the sprint's `learnings.md` | the dash's own `learnings.md` |
@@ -14,7 +14,7 @@ Everything below applies to both. Source code is written only by the builder sub
 
 ## Resuming a halted run
 
-A re-run finds the previous run's state on disk — **never recreate existing files**. Read STATUS.md's Stage and re-enter the cycle at the matching step for the current task:
+A re-run finds the previous run's state on disk — **never recreate existing files**. Read the unit's **Stage** from `bun ~/.claude/scripts/status.ts <project-root> --unit <sprint or dash ref>` and re-enter the cycle at the matching step for the current task:
 
 - `task-planning` → step 1 (the next pending outline entry)
 - `scenarios-design` → step 2
@@ -49,10 +49,10 @@ Create `.../task-NN-slug/scenarios.md` from the template: Happy paths / Edge cas
 One dispatch per task, **task mode**. The brief: task dir path, scenarios path (tdd), the quality/test invocations from `tooling.md`, the unit learnings path, and any Outward constraints. Example brief:
 
 ```
-Mode: task. Task dir: ai-assistance/sprints/0001-x/phase-01-y/task-02-z/
-Scenarios: ai-assistance/sprints/0001-x/phase-01-y/task-02-z/scenarios.md
+Mode: task. Task dir: ai-assistance/sprints/202612041530-x/phase-01-y/task-02-z/
+Scenarios: ai-assistance/sprints/202612041530-x/phase-01-y/task-02-z/scenarios.md
 Quality gate: `just quality` | Env prefix: `uv run`
-Learnings: ai-assistance/sprints/0001-x/learnings.md
+Learnings: ai-assistance/sprints/202612041530-x/learnings.md
 Outward constraints: reuse the fake clock fixture from task-01 (see its task.md § Outward).
 ```
 

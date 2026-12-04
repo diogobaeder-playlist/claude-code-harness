@@ -7,30 +7,22 @@ One directory per sprint, holding the sprint doc and all its nested phase/task/s
 Sprint directories use the pattern:
 
 ```
-NNNN-sprint-slug/
+<id>-sprint-slug/
 ```
 
-- `NNNN` — zero-padded 4-digit number starting at `0001`.
+- `<id>` — UTC `YYYYMMDDHHmm`; `bun ~/.claude/scripts/unit-id.ts <sprint-slug>` prints the full dir name.
 - `sprint-slug` — kebab-case short descriptor.
+- Legacy `NNNN-slug/` dirs keep working; they sort before timestamped ones.
 
-Examples: `0001-bootstrap/`, `0002-core-feature/`, `0003-public-api/`.
+Example: `202612041530-core-feature/`.
 
 Phases inside a sprint use `phase-NN-slug/`; tasks inside a phase use `task-NN-slug/`.
 
-## Next sprint number
-
-**Next**: `0001`
-
-When you start a new sprint, use this number and then increment the value here. This keeps the sequence stable even if earlier sprint directories are removed. (The status script reconciles this counter upward from disk when it lags; the recorded value is a floor and is never regressed.)
-
 ## Creating a new sprint
 
-1. Take the **Next sprint number** above.
-2. Create `sprints/NNNN-slug/` and copy `../workflow/templates/sprint.md` into it as `sprint.md`.
-3. Also copy `../workflow/templates/learnings.md` into it as `learnings.md` (starts empty; the reviewers and the developer append to it during the sprint — feeds the planning of the *next* sprint).
-4. Before filling in the sprint doc, read the **previous** sprint's `learnings.md` (if one exists) — especially *Feed-forward* and any un-crossed *Promotion candidates*.
-5. Fill in the sprint doc — high-level only. See the template for what belongs and what doesn't.
-6. Increment **Next sprint number** in this file.
-7. Update `../project/roadmap.md`: move the newly-opened sprint out of *Next* and promote the next entry into *Next* — a roadmap still listing an already-opened sprint under *Next* is a bug.
-8. Regenerate the status file: `bun ~/.claude/scripts/status.ts <project-root>` (or your toolchain's equivalent).
-9. Have the developer review `sprint.md` before moving on to phase planning.
+1. Create `sprints/<id>-slug/` (name from the unit-id script) and copy `../workflow/templates/sprint.md` into it as `sprint.md`.
+2. Also copy `../workflow/templates/learnings.md` into it as `learnings.md` (starts empty; the reviewers and the developer append to it during the sprint — feeds the planning of later units).
+3. Before filling in the sprint doc, read every `learnings.md` the status script lists under *Unread learnings* — especially *Feed-forward* and any un-crossed *Promotion candidates* — and record those units in *Learnings read*.
+4. Fill in the sprint doc — high-level only, with *Owner* and *Roadmap entry* set (`—` for an off-roadmap sprint, planned from a description). See the template for what belongs and what doesn't.
+5. Run `bun ~/.claude/scripts/status.ts <project-root>` — its *Warnings* flag a roadmap entry claimed by two sprints.
+6. Have the developer review `sprint.md` before moving on to phase planning.

@@ -33,7 +33,7 @@ Phases are never batch-planned: one `phase.md` exists beyond completed ones, pla
 
 ```
 sprints/
-  NNNN-slug/
+  <id>-slug/                    # id: UTC YYYYMMDDHHmm from `bun ~/.claude/scripts/unit-id.ts <slug>`
     sprint.md
     learnings.md
     phase-NN-slug/
@@ -49,15 +49,15 @@ Paths are the contract. At any point inside a phase, only one task directory bey
 
 A **dash** is one phase's worth of work (3–6 tasks) with no sprint around it — a fix needing new tests, a small feature, a behavior-changing refactor. Too small for a dash → `/maintain`; too big → a sprint.
 
-- `/plan-dash` writes `dashes/NNNN-slug/dash.md` (phase shape, incl. **Behavior outline**) + an empty `learnings.md`, then stops; the developer edits the outline.
+- `/plan-dash` writes `dashes/<id>-slug/dash.md` (phase shape, incl. **Behavior outline**) + an empty `learnings.md`, then stops; the developer edits the outline.
 - `/build-dash` runs the same per-task cycle as `/build-phase` (both read `~/.claude/procedures/task-cycle.md`), then `phase-reviewer` writes `## Dash review notes`; hard stop, the developer reviews and commits.
-- **Mutual exclusion**: a dash starts only while no phase is mid-build, and no phase is planned or built while a dash has tasks in flight — the two uncommitted diffs never mix. The status script's `Units:` line reports both.
-- Feed-forward: the next `/plan-sprint` reads the `learnings.md` of dashes approved since the previous sprint (tracked by `sprint.md`'s *Dash learnings read through*).
+- **Working-tree gate**: planning and build commands refuse while `git status --porcelain` shows uncommitted changes under another unit's dir — two units' diffs never mix. Units in separate clones or worktrees run concurrently.
+- Feed-forward: `/plan-sprint` and `/plan-dash` read every `learnings.md` under the status script's *Unread learnings* and record those units in the new doc's *Learnings read*.
 
 ```
 dashes/
-  README.md                   # Next dash number (own sequence)
-  NNNN-slug/
+  README.md                   # naming convention
+  <id>-slug/
     dash.md
     learnings.md
     task-NN-slug/{task.md,scenarios.md}
@@ -74,12 +74,12 @@ dashes/
 
 | Agent | Reads (project-specific) | Writes |
 |---|---|---|
-| `/plan-sprint` | [`project/roadmap.md`](../project/roadmap.md) (what the sprint is), [`project/purpose.md`](../project/purpose.md), [`project/architecture.md`](../project/architecture.md), previous sprint's `learnings.md`, the templates | `sprint.md` + empty `learnings.md`; sprint counter + roadmap *Next* rotation (G1) |
+| `/plan-sprint` | [`project/roadmap.md`](../project/roadmap.md) entry or the developer's description for an off-roadmap sprint (what the sprint is), [`project/purpose.md`](../project/purpose.md), [`project/architecture.md`](../project/architecture.md), the *Unread learnings*, the templates | `sprint.md` + empty `learnings.md` (G1) |
 | `/plan-phase` | the sprint's `sprint.md`, previous phase's *Outward* notes, [`project/architecture.md`](../project/architecture.md), the templates | one `phase.md` per run (G2) |
 | `/build-phase` | the active `phase.md` (Behavior outline + Task outline), previous task's *Outward* notes, [`project/standards/{tooling,testing}.md`](../project/standards/), the templates | one `task.md` + `scenarios.md` at a time; bookkeeping ticks; `learnings.md` feed-forward appends; dispatches everything below |
-| `/plan-dash` | `STATUS.md` (gate check), [`project/architecture.md`](../project/architecture.md), the templates | one `dashes/NNNN-slug/dash.md` + empty `learnings.md`; dash counter |
+| `/plan-dash` | the status script (gate check, *Unread learnings*), [`project/architecture.md`](../project/architecture.md), the templates | one `dashes/<id>-slug/dash.md` + empty `learnings.md` |
 | `/build-dash` | the dash's `dash.md`, previous task's *Outward* notes, [`project/standards/{tooling,testing}.md`](../project/standards/), the templates | same as `/build-phase`, inside the dash dir; feed-forward to the dash's `learnings.md` |
-| `/maintain` | `STATUS.md`, open fix-lists | nothing directly (scripts do bookkeeping; builders do the work) |
+| `/maintain` | the status script, open fix-lists | nothing directly (scripts do bookkeeping; builders do the work) |
 | `/architect` | `project/*.md`, the codebase via scouts | [`project/architecture.md`](../project/architecture.md) + `project/design/*.md` |
 | `task-builder` | its brief, the task's `task.md` + `scenarios.md`, [`standards/{coding,testing,tooling}.md`](../project/standards/) | tests + production code; scenario checkboxes; `## Discovered during TDD` appends; its own fix-list ticks |
 | `infra-builder` | its brief, the task's `task.md`, [`standards/tooling.md`](../project/standards/tooling.md), [`project/architecture.md`](../project/architecture.md) | manifests / migrations / config / docs; "Done when" ticks; its own fix-list ticks |
@@ -87,6 +87,6 @@ dashes/
 | `phase-reviewer` | the phase dir (all tasks + scenarios), the Behavior outline, [`project/architecture.md`](../project/architecture.md), standards, the diff scoped by its brief | review notes (incl. *Inward*/*Outward*) inline in `phase.md`; structural items → sprint's `learnings.md` |
 | `explorer` / `seam-mapper` | [`project/architecture.md`](../project/architecture.md) as the code map | chat reports only (read-only scouts) |
 
-## Status file
+## Status
 
-[`STATUS.md`](../STATUS.md) answers "where did we stop?" at a glance — its *Next action* line names the command that owns the next step. It is **generated**: `bun ~/.claude/scripts/status.ts <project-root>` derives everything above the Notes section from the sprints and dashes trees (stages: `sprint-planning | phase-planning | dash-planning | task-planning | scenarios-design | tdd | validation | task-review | post-review-fixes | rework | phase-review | dash-review | sprint-complete | idle`). The agents run the script at planning writes and task boundaries; the developer may run it anytime. Only the `## Notes` section is preserved verbatim — that's the developer's space. Never hand-edit the generated part; fix the underlying files instead.
+`bun ~/.claude/scripts/status.ts <project-root>` answers "where did we stop?" — it **prints** (writes nothing) a report derived from the sprints and dashes trees: *Open units* (stage, owner, position, and a *Next action* naming the command that owns the next step), one block per open unit, *Sprint status*, *Dash status*, *Roadmap claims*, *Unread learnings*, *Warnings*. `--unit <ref>` prints just that unit's block. Stages: `sprint-planning | phase-planning | dash-planning | task-planning | scenarios-design | tdd | validation | task-review | post-review-fixes | rework | phase-review | dash-review | sprint-complete | dash-complete`. Agents run it whenever they need the state; the developer may run it anytime. To change what it reports, fix the underlying files.

@@ -1,20 +1,13 @@
-// Pure, deterministic logic behind `status.ts` — no filesystem access here, so
-// it is trivially testable: feed it in-memory documents, assert on the model.
-//
-// `status.ts` walks the `ai-assistance/{sprints,dashes}/` trees and hands us the
-// raw markdown of every sprint/phase/dash/task doc as `ProjectInput`. We derive *where
-// the project stopped* (current sprint/phase/task + one workflow stage) and
-// render `STATUS.md`. Disk is the single source of truth; the only thing we
-// preserve verbatim from an existing STATUS.md is its `## Notes` section.
+// Pure logic behind `status.ts` (no filesystem access): `status.ts` hands us the raw
+// markdown of every sprint/phase/dash/task doc; we derive each unit's stage and render
+// the report printed to stdout. Disk is the single source of truth.
 //
 // ─────────────────────────────────────────────────────────────────────────
-// Stage derivation is a reconstruction (the original logic was not in the
-// bundle). It keys off STRUCTURAL signals — which dirs/files exist, which
-// checkboxes are ticked, which review verdicts are present — never any
-// hand-maintained status marker, because structure can't drift.
-// The mapping, current unit → stage:
+// Stage derivation keys off STRUCTURAL signals — which dirs/files exist, which
+// checkboxes are ticked, which review verdicts are present — never a
+// hand-maintained status marker. Every sprint and dash is derived independently;
+// per sprint (its newest phase/task):
 //
-//   no sprints                                        → idle
 //   sprint dir, no phase dirs                         → sprint-planning
 //   phase dir, no task dirs                           → phase-planning
 //   task (tdd)  no scenarios.md                       → scenarios-design
@@ -35,12 +28,11 @@
 //   phase verdict APPROVE WITH FIXES (open fix-list)  → post-review-fixes
 //   phase verdict APPROVE WITH FIXES (fix-list closed) → phase-review (awaiting re-review)
 //   phase verdict APPROVE, more outline phases remain → phase-review (→ G3, next phase)
-//   phase verdict APPROVE, all outline phases done    → sprint-complete
+//   phase verdict APPROVE, all outline phases done    → sprint-complete (closed)
 //
-// Dashes (ai-assistance/dashes/NNNN-slug/) run the same task-level mapping
-// with dash-planning / dash-review in place of the phase stages. The newest
-// un-approved dash takes the focus when it has tasks ("open"), or when it is
-// only planned and the sprint side sits at a gate.
+// Dashes (ai-assistance/dashes/<id>-slug/) run the same task-level mapping with
+// dash-planning / dash-review in place of the phase stages; dash verdict
+// APPROVE → dash-complete (closed).
 // ─────────────────────────────────────────────────────────────────────────
 
 export type Stage =
@@ -57,7 +49,7 @@ export type Stage =
   | "rework"
   | "phase-review"
   | "sprint-complete"
-  | "idle";
+  | "dash-complete";
 
 export interface TaskInput {
   dir: string; // e.g. "task-01-slug"
@@ -70,12 +62,12 @@ export interface PhaseInput {
   tasks: TaskInput[];
 }
 export interface SprintInput {
-  dir: string; // e.g. "0001-slug"
+  dir: string; // "NNNN-slug" (legacy) or "YYYYMMDDHHmm-slug"
   sprintMd: string;
   phases: PhaseInput[];
 }
 export interface DashInput {
-  dir: string; // e.g. "0001-slug"
+  dir: string;
   dashMd: string;
   tasks: TaskInput[];
 }
@@ -83,34 +75,44 @@ export interface ProjectInput {
   name: string;
   sprints: SprintInput[]; // sorted ascending by dir name
   dashes?: DashInput[]; // sorted ascending by dir name
-  existingStatusMd?: string;
-  today: string; // YYYY-MM-DD
+  toolingMd?: string;
+  statusMdExists?: boolean;
 }
 
-export type DashState = "none" | "planned" | "open";
+export type UnitKind = "sprint" | "dash";
 
-export interface StatusModel {
-  nextSprintNumber: number; // the number the NEXT new sprint should take
-  nextDashNumber: number;
+export interface UnitStatus {
+  ref: string; // "sprints/<dir>" | "dashes/<dir>"
+  kind: UnitKind;
+  dir: string;
+  closed: boolean;
+  owner?: string;
+  roadmapEntry?: string;
+  learningsRead: string[];
   stage: Stage;
-  sprint: string; // display string or "—"
-  phase: string;
-  dash: string;
+  phase: string; // "—" when none
   task: string;
   nextAction: string;
   completed: string[];
   inProgress: string[];
   upcoming: string[];
-  sprintStatus: string[];
-  dashStatus: string[];
-  sprintAtGate: boolean; // false while a phase is mid-build
-  dashState: DashState; // of the newest dash
 }
 
-type SprintModel = Omit<
-  StatusModel,
-  "nextDashNumber" | "dash" | "dashStatus" | "sprintAtGate" | "dashState"
->;
+export interface RoadmapClaim {
+  entry: string;
+  sprints: { ref: string; closed: boolean }[];
+}
+
+export interface StatusModel {
+  units: UnitStatus[]; // ascending by dir name
+  open: UnitStatus[];
+  nextAction: string; // project-level, shown when nothing is open
+  sprintStatus: string[];
+  dashStatus: string[];
+  roadmapClaims: RoadmapClaim[];
+  unreadLearnings: string[];
+  warnings: string[];
+}
 
 // ── small markdown parse helpers ─────────────────────────────────────────
 
@@ -229,13 +231,33 @@ export function parseOutline(md: string, heading: string): string[] {
     .filter((t) => !/^\(/.test(t)); // skip placeholder "(nothing yet)" style lines
 }
 
-function sprintNumber(dir: string): number {
-  const m = dir.match(/^(\d{4})-/);
-  return m ? parseInt(m[1], 10) : NaN;
+const isPlaceholder = (v: string): boolean =>
+  v === "" || v === "—" || v === "-" || /^<.*>$/.test(v) || /^\[.*\]$/.test(v);
+
+/** Value of a `**<Field>**: value` header line; undefined when absent or a placeholder. */
+export function headerField(md: string, field: string): string | undefined {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // `[ \t]*`, not `\s*`: an empty field must not swallow the next line.
+  const m = md.match(new RegExp(`^\\*\\*${escaped}\\*\\*:[ \\t]*(.*)$`, "m"));
+  const value = m?.[1].trim() ?? "";
+  return isPlaceholder(value) ? undefined : value;
 }
 
-function pad4(n: number): string {
-  return String(n).padStart(4, "0");
+/** Canonical `sprints/<dir>` / `dashes/<dir>` form of a user- or doc-supplied unit ref. */
+export function normalizeRef(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^\.\//, "")
+    .replace(/^ai-assistance\//, "")
+    .replace(/\/learnings\.md$/, "")
+    .replace(/\/+$/, "");
+}
+
+function learningsRead(md: string): string[] {
+  return (headerField(md, "Learnings read") ?? "")
+    .split(",")
+    .map(normalizeRef)
+    .filter((r) => r !== "");
 }
 
 // ── the derivation ───────────────────────────────────────────────────────
@@ -391,248 +413,258 @@ function deriveUnit(u: Unit): OpenUnit | ClosedUnit {
   return open(k.review, `All tasks closed — run/await the ${k.name} review`, u.upcomingAfterTasks);
 }
 
-export function deriveProject(input: ProjectInput): StatusModel {
-  const { model, atGate } = deriveSprints(input.sprints);
+type UnitState = Pick<
+  UnitStatus,
+  "closed" | "stage" | "phase" | "task" | "nextAction" | "completed" | "inProgress" | "upcoming"
+>;
 
-  const dashes = input.dashes ?? [];
-  const dashNums = dashes.map((d) => sprintNumber(d.dir)).filter((n) => !isNaN(n));
-  const nextDashNumber = (dashNums.length ? Math.max(...dashNums) : dashes.length) + 1;
-  const dashStatus = dashes.map((d) => {
-    const outline = parseOutline(d.dashMd, "Task outline").length;
-    const approved = verdict(d.dashMd, UNIT.dash.heading) === "APPROVE";
-    const marker = approved ? "✅" : d.tasks.length > 0 ? "🔄" : "❌";
-    return `${d.dir} — ${marker} (${d.tasks.length}/${outline || "?"} tasks planned${approved ? ", approved" : ""})`;
-  });
-
-  const cur = dashes[dashes.length - 1];
-  const dashState: DashState =
-    !cur || verdict(cur.dashMd, UNIT.dash.heading) === "APPROVE"
-      ? "none"
-      : cur.tasks.length > 0
-        ? "open"
-        : "planned";
-
-  const full: StatusModel = {
-    ...model,
-    nextDashNumber,
-    dash: dashState === "none" ? "—" : cur.dir,
-    dashStatus,
-    sprintAtGate: atGate,
-    dashState,
-  };
-
-  const dashFocus = dashState === "open" || (dashState === "planned" && atGate);
-  if (!dashFocus) return full;
-
-  const d = deriveUnit({
-    kind: "dash",
-    label: `dashes/${cur.dir}`,
-    shortLabel: `dashes/${cur.dir}`,
-    md: cur.dashMd,
-    tasks: cur.tasks,
-    upcomingAfterTasks: [],
-  });
-  if (d.closed) return full; // unreachable: dashState excludes APPROVE
-  return {
-    ...full,
-    stage: d.stage,
-    task: d.task,
-    nextAction: d.nextAction,
-    completed: d.completed,
-    inProgress: d.inProgress,
-    upcoming: d.upcoming,
-  };
-}
-
-function deriveSprints(sprints: SprintInput[]): { model: SprintModel; atGate: boolean } {
-  if (sprints.length === 0) {
-    return { atGate: true, model: {
-      nextSprintNumber: 1,
-      stage: "idle",
-      sprint: "—",
-      phase: "—",
-      task: "—",
-      nextAction: "Plan Sprint 0001 with /plan-sprint (see project/roadmap.md)",
-      completed: [],
-      inProgress: [],
-      upcoming: [],
-      sprintStatus: [],
-    } };
-  }
-
-  const nums = sprints.map((s) => sprintNumber(s.dir)).filter((n) => !isNaN(n));
-  const maxNum = nums.length ? Math.max(...nums) : sprints.length;
-  const nextSprintNumber = maxNum + 1;
-
-  const cur = sprints[sprints.length - 1];
-  const phaseOutline = parseOutline(cur.sprintMd, "Phase outline");
-
-  // Per-sprint one-liners for the Sprint status section.
-  const sprintStatus = sprints.map((s) => {
-    const outline = parseOutline(s.sprintMd, "Phase outline");
-    const built = s.phases.length;
-    const approved = s.phases.filter(
-      (p) => verdict(p.phaseMd, "Phase review notes") === "APPROVE",
-    ).length;
-    const marker =
-      outline.length > 0 && approved >= outline.length && built >= outline.length
-        ? "✅"
-        : built > 0
-          ? "🔄"
-          : "❌";
-    const denom = outline.length || built;
-    return `${s.dir} — ${marker} (${built}/${denom || "?"} phases planned, ${approved} approved)`;
-  });
-
-  const base = {
-    nextSprintNumber,
-    sprint: cur.dir,
-    sprintStatus,
-  };
-
-  // Sprint planned, no phases yet → awaiting G1 review / first phase plan.
-  if (cur.phases.length === 0) {
-    return { atGate: true, model: {
-      ...base,
+function sprintState(s: SprintInput): UnitState {
+  const phaseOutline = parseOutline(s.sprintMd, "Phase outline");
+  if (s.phases.length === 0) {
+    return {
+      closed: false,
       stage: "sprint-planning",
       phase: "—",
       task: "—",
       nextAction: "Review the sprint plan (G1), then run /plan-phase for the first phase",
       completed: [],
-      inProgress: [`${cur.dir} — sprint-planning`],
+      inProgress: [`${s.dir} — sprint-planning`],
       upcoming: phaseOutline,
-    } };
+    };
   }
 
-  const curPhase = cur.phases[cur.phases.length - 1];
-  const remainingPhases = phaseOutline.slice(cur.phases.length);
+  const curPhase = s.phases[s.phases.length - 1];
+  const remainingPhases = phaseOutline.slice(s.phases.length);
   const p = deriveUnit({
     kind: "phase",
-    label: `${cur.dir}/${curPhase.dir}`,
+    label: `${s.dir}/${curPhase.dir}`,
     shortLabel: curPhase.dir,
     md: curPhase.phaseMd,
     tasks: curPhase.tasks,
     upcomingAfterTasks: remainingPhases,
   });
+  if (!p.closed) return { ...p, phase: curPhase.dir };
 
-  if (!p.closed) {
-    return { atGate: p.stage === "phase-planning", model: {
-      ...base,
-      stage: p.stage,
-      phase: curPhase.dir,
-      task: p.task,
-      nextAction: p.nextAction,
-      completed: p.completed,
-      inProgress: p.inProgress,
-      upcoming: p.upcoming,
-    } };
+  const done = { phase: curPhase.dir, task: p.task, completed: p.completed };
+  if (phaseOutline.length > 0 && s.phases.length >= phaseOutline.length) {
+    return { ...done, closed: true, stage: "sprint-complete", nextAction: "Sprint complete",
+      inProgress: [], upcoming: [] };
   }
-
-  if (phaseOutline.length > 0 && cur.phases.length >= phaseOutline.length) {
-    return { atGate: true, model: {
-      ...base,
-      stage: "sprint-complete",
-      phase: curPhase.dir,
-      task: p.task,
-      nextAction: `Sprint complete — plan Sprint ${pad4(nextSprintNumber)} with /plan-sprint (see roadmap.md)`,
-      completed: p.completed,
-      inProgress: [],
-      upcoming: [],
-    } };
-  }
-  return { atGate: true, model: {
-    ...base,
-    stage: "phase-review",
-    phase: curPhase.dir,
-    task: p.task,
-    nextAction:
-      "Review the phase outcome (G3), then run /plan-phase for the next phase",
-    completed: p.completed,
-    inProgress: [`${cur.dir}/${curPhase.dir} — phase-review (done)`],
-    upcoming: remainingPhases,
-  } };
+  return { ...done, closed: false, stage: "phase-review",
+    nextAction: "Review the phase outcome (G3), then run /plan-phase for the next phase",
+    inProgress: [`${s.dir}/${curPhase.dir} — phase-review (done)`],
+    upcoming: remainingPhases };
 }
 
-// ── STATUS.md rendering ──────────────────────────────────────────────────
-
-const DEFAULT_NOTES = `## Notes
-
-- (your space — preserved verbatim across regenerations)
-`;
-
-/** Pull the `## Notes` section (heading included) from an existing STATUS.md. */
-function preservedNotes(existing: string | undefined): string {
-  if (!existing) return DEFAULT_NOTES;
-  const idx = existing.search(/^##\s+Notes\s*$/m);
-  if (idx === -1) return DEFAULT_NOTES;
-  return existing.slice(idx).replace(/\s*$/, "") + "\n";
+function dashState(d: DashInput): UnitState {
+  const r = deriveUnit({
+    kind: "dash",
+    label: `dashes/${d.dir}`,
+    shortLabel: `dashes/${d.dir}`,
+    md: d.dashMd,
+    tasks: d.tasks,
+    upcomingAfterTasks: [],
+  });
+  if (!r.closed) return { ...r, phase: "—" };
+  return { closed: true, stage: "dash-complete", phase: "—", task: r.task, nextAction: "Dash complete",
+    completed: r.completed, inProgress: [], upcoming: [] };
 }
+
+function sprintUnit(s: SprintInput): UnitStatus {
+  return {
+    ref: `sprints/${s.dir}`,
+    kind: "sprint",
+    dir: s.dir,
+    owner: headerField(s.sprintMd, "Owner"),
+    roadmapEntry: headerField(s.sprintMd, "Roadmap entry"),
+    learningsRead: learningsRead(s.sprintMd),
+    ...sprintState(s),
+  };
+}
+
+function dashUnit(d: DashInput): UnitStatus {
+  return {
+    ref: `dashes/${d.dir}`,
+    kind: "dash",
+    dir: d.dir,
+    owner: headerField(d.dashMd, "Owner"),
+    learningsRead: learningsRead(d.dashMd),
+    ...dashState(d),
+  };
+}
+
+function sprintStatusLine(s: SprintInput): string {
+  const outline = parseOutline(s.sprintMd, "Phase outline");
+  const built = s.phases.length;
+  const approved = s.phases.filter(
+    (p) => verdict(p.phaseMd, "Phase review notes") === "APPROVE",
+  ).length;
+  const marker =
+    outline.length > 0 && approved >= outline.length && built >= outline.length
+      ? "✅"
+      : built > 0
+        ? "🔄"
+        : "❌";
+  const denom = outline.length || built;
+  return `${s.dir} — ${marker} (${built}/${denom || "?"} phases planned, ${approved} approved)`;
+}
+
+function dashStatusLine(d: DashInput): string {
+  const outline = parseOutline(d.dashMd, "Task outline").length;
+  const approved = verdict(d.dashMd, UNIT.dash.heading) === "APPROVE";
+  const marker = approved ? "✅" : d.tasks.length > 0 ? "🔄" : "❌";
+  return `${d.dir} — ${marker} (${d.tasks.length}/${outline || "?"} tasks planned${approved ? ", approved" : ""})`;
+}
+
+function roadmapClaims(units: UnitStatus[]): RoadmapClaim[] {
+  const byEntry = new Map<string, RoadmapClaim>();
+  for (const u of units) {
+    if (u.roadmapEntry === undefined) continue;
+    const key = u.roadmapEntry.toLowerCase();
+    const claim = byEntry.get(key) ?? { entry: u.roadmapEntry, sprints: [] };
+    claim.sprints.push({ ref: u.ref, closed: u.closed });
+    byEntry.set(key, claim);
+  }
+  return [...byEntry.values()];
+}
+
+const LEGACY_DIR = /^(\d{4})-/;
+
+/** Newest legacy dash number a sprint's `**Dash learnings read through**` covers. */
+function legacyDashCutoff(sprints: SprintInput[]): number {
+  const cutoffs = sprints
+    .map((s) => headerField(s.sprintMd, "Dash learnings read through")?.match(/^(\d{4})\b/))
+    .filter((m): m is RegExpMatchArray => m != null)
+    .map((m) => parseInt(m[1], 10));
+  return Math.max(0, ...cutoffs);
+}
+
+function unreadLearnings(sprints: SprintInput[], units: UnitStatus[]): string[] {
+  const read = new Set(units.flatMap((u) => u.learningsRead));
+  const legacySprints = units.filter((u) => u.kind === "sprint" && LEGACY_DIR.test(u.dir));
+  const newestLegacySprint = legacySprints[legacySprints.length - 1]?.dir;
+  const dashCutoff = legacyDashCutoff(sprints);
+  const readByLegacyRule = (u: UnitStatus): boolean => {
+    const legacy = u.dir.match(LEGACY_DIR);
+    if (!legacy) return false;
+    if (u.kind === "sprint") return u.dir !== newestLegacySprint;
+    return parseInt(legacy[1], 10) <= dashCutoff;
+  };
+  return units
+    .filter((u) => u.closed && !read.has(u.ref) && !readByLegacyRule(u))
+    .map((u) => `ai-assistance/${u.ref}/learnings.md`);
+}
+
+const TOOLING_PLACEHOLDER =
+  "fill in project/standards/tooling.md — the quality gate is still a placeholder";
+const STALE_STATUS_MD =
+  "STATUS.md is no longer generated — remove it (scaffold --upgrade does)";
+
+export function toolingIsPlaceholder(toolingMd: string | undefined): boolean {
+  const line = toolingMd?.match(/^.*\*\*Quality gate:\*\*.*$/m)?.[0];
+  return line?.includes("`<command>`") ?? false;
+}
+
+function warnings(input: ProjectInput, claims: RoadmapClaim[]): string[] {
+  const out = claims
+    .filter((c) => c.sprints.length > 1)
+    .map((c) => `roadmap entry "${c.entry}" is claimed by ${c.sprints.length} sprints: ` +
+      c.sprints.map((s) => s.ref).join(", "));
+  if (toolingIsPlaceholder(input.toolingMd)) out.push(TOOLING_PLACEHOLDER);
+  if (input.statusMdExists) out.push(STALE_STATUS_MD);
+  return out;
+}
+
+const byDir = (a: UnitStatus, b: UnitStatus): number => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+
+export function deriveProject(input: ProjectInput): StatusModel {
+  const dashes = input.dashes ?? [];
+  const units = [...input.sprints.map(sprintUnit), ...dashes.map(dashUnit)].sort(byDir);
+  const claims = roadmapClaims(units);
+  return {
+    units,
+    open: units.filter((u) => !u.closed),
+    nextAction: toolingIsPlaceholder(input.toolingMd)
+      ? TOOLING_PLACEHOLDER
+      : "Plan a sprint (/plan-sprint <roadmap entry>) or a dash (/plan-dash <goal>)",
+    sprintStatus: input.sprints.map(sprintStatusLine),
+    dashStatus: dashes.map(dashStatusLine),
+    roadmapClaims: claims,
+    unreadLearnings: unreadLearnings(input.sprints, units),
+    warnings: warnings(input, claims),
+  };
+}
+
+// ── unit lookup ──────────────────────────────────────────────────────────
+
+/** Resolve `sprints/<dir>`, `dashes/<dir>`, `ai-assistance/<…>` or a bare dir; throws if unknown/ambiguous. */
+export function resolveUnit(units: UnitStatus[], raw: string): UnitStatus {
+  const ref = normalizeRef(raw);
+  const exact = units.find((u) => u.ref === ref);
+  if (exact) return exact;
+  const matches = ref.includes("/") ? [] : units.filter((u) => u.dir === ref);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new Error(`ambiguous unit "${raw}": ${matches.map((u) => u.ref).join(", ")}`);
+  }
+  throw new Error(`unknown unit "${raw}"`);
+}
+
+// ── rendering ────────────────────────────────────────────────────────────
 
 function bullets(items: string[], empty: string): string {
   if (items.length === 0) return `- ${empty}`;
   return items.map((i) => `- ${i}`).join("\n");
 }
 
-export function renderStatus(input: ProjectInput, model: StatusModel): string {
-  const notes = preservedNotes(input.existingStatusMd);
-  return `# ${input.name} — Status
-
-**Sprint**: ${model.sprint}
-**Phase**: ${model.phase}
-**Dash**: ${model.dash}
-**Task**: ${model.task}
-**Stage**: ${model.stage}
-**Next action**: ${model.nextAction}
-**Last updated**: ${input.today}
-
-## Completed
-
-${bullets(model.completed, "(nothing yet)")}
-
-## In progress
-
-${bullets(model.inProgress, "(nothing yet)")}
-
-## Upcoming
-
-${bullets(model.upcoming, "(nothing queued)")}
-
-## Sprint status
-
-${bullets(model.sprintStatus, "(no sprints yet)")}
-
-## Dash status
-
-${bullets(model.dashStatus, "(no dashes yet)")}
-
-${notes}`;
+function openUnitLine(u: UnitStatus): string {
+  const position = [u.phase, u.task].filter((p) => p !== "—").join("/");
+  return [
+    u.ref,
+    u.stage,
+    ...(u.owner ? [`owner: ${u.owner}`] : []),
+    ...(position ? [position] : []),
+    `next: ${u.nextAction}`,
+  ].join(" — ");
 }
 
-// ── counter reconciliation (sprints/README.md, dashes/README.md) ──────────
-
-export interface CounterResult {
-  changed: boolean;
-  content: string;
-  from: string;
-  to: string;
+function renderUnit(u: UnitStatus): string {
+  const fields = [
+    `**Stage**: ${u.stage}`,
+    ...(u.kind === "sprint" ? [`**Phase**: ${u.phase}`] : []),
+    `**Task**: ${u.task}`,
+    `**Owner**: ${u.owner ?? "—"}`,
+    ...(u.kind === "sprint" ? [`**Roadmap entry**: ${u.roadmapEntry ?? "—"}`] : []),
+    `**Next action**: ${u.nextAction}`,
+  ];
+  return [
+    `## ${u.ref}`,
+    fields.join("\n"),
+    `### Completed\n\n${bullets(u.completed, "(nothing yet)")}`,
+    `### In progress\n\n${bullets(u.inProgress, "(nothing yet)")}`,
+    `### Upcoming\n\n${bullets(u.upcoming, "(nothing queued)")}`,
+  ].join("\n\n");
 }
 
-/**
- * Reconcile the `**Next**: \`NNNN\`` line in sprints/README.md to the derived
- * next-sprint number. Idempotent, and MONOTONIC: the recorded counter is a
- * floor (its documented job is keeping numbers stable even when sprint dirs
- * are removed), so reconciliation only ever raises it — a recorded value
- * higher than the disk-derived one is left alone.
- */
-export function reconcileCounter(readme: string, nextSprintNumber: number): CounterResult {
-  const to = pad4(nextSprintNumber);
-  const re = /(\*\*Next\*\*:\s*`?)(\d{1,4})(`?)/;
-  const m = readme.match(re);
-  const from = m ? m[2] : "(none)";
-  if (!m) return { changed: false, content: readme, from, to };
-  if (parseInt(m[2], 10) >= nextSprintNumber) {
-    return { changed: false, content: readme, from: m[2], to };
-  }
-  const content = readme.replace(re, `$1${to}$3`);
-  return { changed: true, content, from: m[2], to };
+function claimLine(c: RoadmapClaim): string {
+  const refs = c.sprints.map((s) => `${s.ref} (${s.closed ? "complete" : "open"})`);
+  return `${c.entry} — ${refs.join(", ")}`;
+}
+
+/** The whole report, or only `unitRef`'s block (throws if the ref is unknown/ambiguous). */
+export function renderStatus(input: ProjectInput, model: StatusModel, unitRef?: string): string {
+  if (unitRef !== undefined) return renderUnit(resolveUnit(model.units, unitRef)) + "\n";
+  const openUnits = model.open.length
+    ? bullets(model.open.map(openUnitLine), "")
+    : `- (none) — next: ${model.nextAction}`;
+  return [
+    `# ${input.name} — Status`,
+    `## Open units\n\n${openUnits}`,
+    ...model.open.map(renderUnit),
+    `## Sprint status\n\n${bullets(model.sprintStatus, "(no sprints yet)")}`,
+    `## Dash status\n\n${bullets(model.dashStatus, "(no dashes yet)")}`,
+    `## Roadmap claims\n\n${bullets(model.roadmapClaims.map(claimLine), "(none)")}`,
+    `## Unread learnings\n\n${bullets(model.unreadLearnings, "(none)")}`,
+    `## Warnings\n\n${bullets(model.warnings, "(none)")}`,
+  ].join("\n\n") + "\n";
 }

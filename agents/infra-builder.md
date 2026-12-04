@@ -23,7 +23,7 @@ The orchestrator (a `/build-phase` or `/maintain` run) gives you the task dir pa
 
 **Read once, at the start** (convention mode):
 
-- `.../phase-NN-slug/phase.md` — or `dashes/NNNN-slug/dash.md` for a dash (goals, in/out of scope, exit criteria)
+- `.../phase-NN-slug/phase.md` — or `dashes/<id>-slug/dash.md` for a dash (goals, in/out of scope, exit criteria)
 - `.../task-NN-slug/task.md` (deliverable, dependencies, "Done when" checklist)
 - `ai-assistance/project/standards/tooling.md` if it exists (validator commands, naming, label/tag conventions, env-var handling, secrets policy)
 - `ai-assistance/project/architecture.md` for the broader topology (services, networks, external deps)

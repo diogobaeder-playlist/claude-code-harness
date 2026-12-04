@@ -16,7 +16,7 @@ Before anything else, check whether `./ai-assistance/` exists in the working dir
 
 - Project docs live at `ai-assistance/project/{purpose,architecture,roadmap}.md` and `ai-assistance/project/standards/{coding,testing,tooling}.md`.
 - Design notes live at `ai-assistance/project/design/*.md`.
-- Current project state lives at `ai-assistance/STATUS.md`.
+- Current project state: `bun ~/.claude/scripts/status.ts <project-root>` prints it (writes nothing).
 
 In convention mode, **`project/architecture.md` and `project/design/` are your territory** — unlike the planning commands, you maintain them. Concretely:
 

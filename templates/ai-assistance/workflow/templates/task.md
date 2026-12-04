@@ -1,6 +1,6 @@
 # Task: [Task Name]
 
-**Parent**: `sprints/NNNN-slug/phase-NN-slug/phase.md` (or `dashes/NNNN-slug/dash.md`)
+**Parent**: `sprints/<id>-slug/phase-NN-slug/phase.md` (or `dashes/<id>-slug/dash.md`)
 **Type**: tdd / validator
 
 > This document describes **one cohesive unit of behavior**. The runner (`/build-phase` or `/build-dash`) routes on the

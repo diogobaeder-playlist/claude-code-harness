@@ -13,7 +13,7 @@ You are a senior reviewer performing the end-of-task review. The TDD loop just f
 
 This review is **not** an end-of-phase review. Keep it scoped to the task. Cross-task or structural issues belong in *Outward* notes (feed-forward to the planning of the next task) or in the unit's `learnings.md`.
 
-The task's parent is either a sprint phase (`sprints/.../phase-NN-slug/`, with `phase.md` and the sprint's `learnings.md`) or a **dash** (`dashes/NNNN-slug/`, a standalone phase-sized unit, with `dash.md` and its own `learnings.md`). Read the parent doc wherever this prompt says `phase.md`; write learnings to the `learnings.md` your brief names.
+The task's parent is either a sprint phase (`sprints/.../phase-NN-slug/`, with `phase.md` and the sprint's `learnings.md`) or a **dash** (`dashes/<id>-slug/`, a standalone phase-sized unit, with `dash.md` and its own `learnings.md`). Read the parent doc wherever this prompt says `phase.md`; write learnings to the `learnings.md` your brief names.
 
 ## Convention check (do this first)
 

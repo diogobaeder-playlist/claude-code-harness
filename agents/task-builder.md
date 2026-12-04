@@ -88,7 +88,7 @@ If the same scenario is still failing after **3** full attempts (different appro
   default, three is the ceiling; docstrings are one line. Comment the non-obvious *why*
   only — never what the code states, never why you made the edit, never history ("scenario
   H3 forced this"). `coding.md` governs where it is stricter.
-- Edit `task.md`, `phase.md`, `dash.md`, `sprint.md`, or `STATUS.md` — with one exception: in fix-list mode you tick your **own** fix-list items in the host file the brief names. Everything else in those files is the orchestrator's bookkeeping.
+- Edit `task.md`, `phase.md`, `dash.md`, or `sprint.md` — with one exception: in fix-list mode you tick your **own** fix-list items in the host file the brief names. Everything else in those files is the orchestrator's bookkeeping.
 - Run the project-wide quality gate as your acceptance step — the orchestrator runs it after you hand back. (Running lint/type checks on files you touched is fine and encouraged.)
 - Ask the developer anything mid-run. You report BLOCKED to the orchestrator; genuine developer questions travel through it.
 - Commit, push, or touch anything outside your brief's footprint (the task in task mode; the cited items in fix-list mode; the described change in one-shot mode). Committing is the developer's job — the whole phase (or dash) stays uncommitted until they review it at the gate.

@@ -1,19 +1,12 @@
 #!/usr/bin/env bun
-// Regenerate ai-assistance/STATUS.md (and reconcile the sprint and dash
-// counters in sprints/README.md and dashes/README.md) deterministically from
-// the sprints and dashes trees.
+// Print the project's status (every open unit, or one unit's block) derived from the
+// sprints and dashes trees. Writes nothing.
 //
-//   bun ~/.claude/scripts/status.ts [project-root]     (default: cwd)
-//
-// The Notes section of an existing STATUS.md is preserved verbatim; everything
-// else is derived from disk. Directories that look like workflow dirs but
-// don't match the naming convention are reported as warnings, never silently
-// ignored.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+//   bun ~/.claude/scripts/status.ts [project-root] [--unit <ref>]     (default root: cwd)
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   deriveProject,
-  reconcileCounter,
   renderStatus,
   type DashInput,
   type PhaseInput,
@@ -22,15 +15,25 @@ import {
   type TaskInput,
 } from "./lib/status-core";
 
-const root = resolve(process.argv[2] ?? process.cwd());
+const fail = (message: string): never => {
+  console.error(message);
+  process.exit(1);
+};
+
+const args = process.argv.slice(2);
+const unitFlag = args.indexOf("--unit");
+const unitRef = unitFlag === -1 ? undefined : args[unitFlag + 1];
+if (unitFlag !== -1 && (unitRef === undefined || unitRef.startsWith("--"))) {
+  fail("usage: status.ts [project-root] [--unit <ref>]");
+}
+const positional = args.filter((_, i) => unitFlag === -1 || (i !== unitFlag && i !== unitFlag + 1));
+
+const root = resolve(positional[0] ?? process.cwd());
 const aiDir = join(root, "ai-assistance");
 const sprintsDir = join(aiDir, "sprints");
 const dashesDir = join(aiDir, "dashes");
 
-if (!existsSync(aiDir)) {
-  console.error(`no ai-assistance/ under ${root} — nothing to sync`);
-  process.exit(1);
-}
+if (!existsSync(aiDir)) fail(`no ai-assistance/ under ${root} — nothing to report`);
 
 const warnings: string[] = [];
 
@@ -71,7 +74,9 @@ const tasksOf = (unitPath: string): TaskInput[] =>
     scenariosMd: readIf(join(unitPath, taskDir, "scenarios.md")),
   }));
 
-const sprints: SprintInput[] = dirs(sprintsDir, /^\d{4}-.+/).map((sprintDir) => {
+const UNIT_DIR = /^(\d{4}|\d{12})-.+/;
+
+const sprints: SprintInput[] = dirs(sprintsDir, UNIT_DIR).map((sprintDir) => {
   const sprintPath = join(sprintsDir, sprintDir);
   const phases: PhaseInput[] = dirs(sprintPath, /^phase-\d{2,}-.+/).map((phaseDir) => {
     const phasePath = join(sprintPath, phaseDir);
@@ -80,57 +85,22 @@ const sprints: SprintInput[] = dirs(sprintsDir, /^\d{4}-.+/).map((sprintDir) => 
   return { dir: sprintDir, sprintMd: readIf(join(sprintPath, "sprint.md")) ?? "", phases };
 });
 
-const dashes: DashInput[] = dirs(dashesDir, /^\d{4}-.+/).map((dashDir) => {
+const dashes: DashInput[] = dirs(dashesDir, UNIT_DIR).map((dashDir) => {
   const dashPath = join(dashesDir, dashDir);
   return { dir: dashDir, dashMd: readIf(join(dashPath, "dash.md")) ?? "", tasks: tasksOf(dashPath) };
 });
 
-const statusPath = join(aiDir, "STATUS.md");
-const existingStatusMd = readIf(statusPath);
-const projectName =
-  existingStatusMd?.match(/^#\s+(.+?)\s+—\s+Status/m)?.[1] ?? basename(root);
-
-// Local date (not UTC) — an evening run must not stamp tomorrow's date.
-const now = new Date();
-const today = [
-  now.getFullYear(),
-  String(now.getMonth() + 1).padStart(2, "0"),
-  String(now.getDate()).padStart(2, "0"),
-].join("-");
-
 const input: ProjectInput = {
-  name: projectName,
+  name: basename(root),
   sprints,
   dashes,
-  existingStatusMd,
-  today,
+  toolingMd: readIf(join(aiDir, "project", "standards", "tooling.md")),
+  statusMdExists: existsSync(join(aiDir, "STATUS.md")),
 };
 
-const model = deriveProject(input);
-const rendered = renderStatus(input, model);
-const statusChanged = rendered !== existingStatusMd;
-if (statusChanged) writeFileSync(statusPath, rendered);
-
-const syncCounter = (readmePath: string, count: number, next: number): string => {
-  const readme = readIf(readmePath);
-  if (readme === undefined || count === 0) return "unchanged";
-  const counter = reconcileCounter(readme, next);
-  if (!counter.changed) return "unchanged";
-  writeFileSync(readmePath, counter.content);
-  return `wrote ${counter.from} → ${counter.to}`;
-};
-const sprintCounter = syncCounter(join(sprintsDir, "README.md"), sprints.length, model.nextSprintNumber);
-const dashCounter = syncCounter(join(dashesDir, "README.md"), dashes.length, model.nextDashNumber);
-
-console.log(
-  [
-    `STATUS sync: ${projectName}`,
-    `STATUS.md: ${statusChanged ? "wrote" : "unchanged — already accurate"}`,
-    `Sprint counter: ${sprintCounter}`,
-    `Dash counter: ${dashCounter}`,
-    `Stage: ${model.stage} | Sprint: ${model.sprint} | Phase: ${model.phase} | Dash: ${model.dash} | Task: ${model.task}`,
-    `Units: phase ${model.sprintAtGate ? "at-gate" : "mid-build"} | dash ${model.dashState}`,
-    `Next action: ${model.nextAction}`,
-  ].join("\n"),
-);
 for (const w of warnings) console.error(`warning: ${w}`);
+try {
+  process.stdout.write(renderStatus(input, deriveProject(input), unitRef));
+} catch (e) {
+  fail((e as Error).message);
+}

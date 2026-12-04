@@ -1,6 +1,6 @@
 # Scenarios: [Task Name]
 
-**Task**: `sprints/NNNN-slug/phase-NN-slug/task-NN-slug/task.md` (or `dashes/NNNN-slug/task-NN-slug/task.md`)
+**Task**: `sprints/<id>-slug/phase-NN-slug/task-NN-slug/task.md` (or `dashes/<id>-slug/task-NN-slug/task.md`)
 
 > Each scenario describes **a single behavior**. Each scenario gets one full Red-Green-Refactor cycle. If a scenario has two "Act" steps, split it.
 >

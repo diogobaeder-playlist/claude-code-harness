@@ -23,7 +23,7 @@ claude/                 ← mirrors ~/.claude/ ; its contents are what gets inst
   agents/*.md           ← explorer seam-mapper task-builder infra-builder task-reviewer phase-reviewer
   procedures/task-cycle.md       ← per-task cycle shared by /build-phase and /build-dash
   skills/scaffold-ai-assistance/SKILL.md
-  scripts/*.ts + scripts/lib/*   ← status.ts, tick.ts, scaffold-ai-assistance.ts (+ tests)
+  scripts/*.ts + scripts/lib/*   ← status.ts, unit-id.ts, tick.ts, scaffold-ai-assistance.ts (+ tests)
   templates/ai-assistance/**     ← the language-agnostic project seed
 ```
 
@@ -38,11 +38,11 @@ claude/                 ← mirrors ~/.claude/ ; its contents are what gets inst
    hook policy is irrelevant. If policy blocks any of the above → **STOP and report**; the harness
    can't function without them.
 
-2. **JS runtime for the scripts.** Run `command -v bun`. The three scripts
-   (`status.ts`, `tick.ts`, `scaffold-ai-assistance.ts`) run on Bun.
+2. **JS runtime for the scripts.** Run `command -v bun`. The four scripts
+   (`status.ts`, `unit-id.ts`, `tick.ts`, `scaffold-ai-assistance.ts`) run on Bun.
    - Present → good.
    - Absent → the commands/agents/skill/templates still work, but deterministic bookkeeping
-     (STATUS.md regeneration, checkbox ticking, scaffolding) won't. Report it and ask whether to
+     (status reports, unit dir names, checkbox ticking, scaffolding) won't. Report it and ask whether to
      install Bun (`brew install bun`) or hold. (No non-Bun fallback ships in this bundle — a
      rewrite in another runtime would be viable but does not exist.)
 
@@ -92,7 +92,8 @@ Run these and confirm each; report failures rather than papering over them.
    ```
    TMP=$(mktemp -d)
    bun ~/.claude/scripts/scaffold-ai-assistance.ts "$TMP"      # scaffolds ai-assistance/
-   bun ~/.claude/scripts/status.ts "$TMP"                      # expect Stage: idle
+   bun ~/.claude/scripts/status.ts "$TMP"                      # expect Open units: - (none)
+   bun ~/.claude/scripts/unit-id.ts smoke-test                 # expect <YYYYMMDDHHmm>-smoke-test
    printf -- '- [ ] **H1**: x\n' > "$TMP/box.md"
    bun ~/.claude/scripts/tick.ts "$TMP/box.md" H1              # expect: ticked
    rm -rf "$TMP"
@@ -133,18 +134,19 @@ back those up before overwriting so local edits are never silently lost. Files p
    runs *your project's* quality-gate and validator commands itself. Before the first unattended
    run, allowlist those project-specific commands (the ones named in the scaffolded `tooling.md`)
    in the project's `.claude/settings.json`, or the run will stall on approval prompts.
-3. `/plan-sprint` → review the sprint plan (**G1**).
+3. `/plan-sprint <roadmap entry>` → review the sprint plan (**G1**).
 4. `/plan-phase` → review the phase plan and edit its **Behavior outline** (**G2**).
 5. `/build-phase` → runs every task unattended, then stops at **G3**. **Nothing is committed**:
    review the outcome and the uncommitted diff, commit it yourself (agents never commit), then
    return to `/plan-phase` for the next phase.
 6. After a harness update, bring each existing project's tree up to the new seed with the
    `scaffold-ai-assistance` skill, or `bun ~/.claude/scripts/scaffold-ai-assistance.ts
-   <project-dir> --upgrade` (add `--dry-run` to preview). It adds missing files and refreshes
-   `workflow/`; project content is never overwritten.
+   <project-dir> --upgrade` (add `--dry-run` to preview). It adds missing files, refreshes
+   `workflow/` and the sprints/dashes READMEs, and removes a legacy `STATUS.md`; other project
+   content is never overwritten.
 7. Outside a sprint, for phase-sized work (3–6 tasks): `/plan-dash <what>` → edit the dash's
-   Behavior outline → `/build-dash` → review and commit. A dash never runs while a phase is
-   mid-build, and vice versa.
+   Behavior outline → `/build-dash` → review and commit. Planning and builds refuse while
+   another unit's changes sit uncommitted in the same working tree.
 
 The full workflow is documented tool-neutrally in each scaffolded project at
 `ai-assistance/workflow/README.md`.

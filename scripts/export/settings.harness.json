@@ -3,6 +3,7 @@
     "allow": [
       "Bash(bun ~/.claude/scripts/status.ts:*)",
       "Bash(bun ~/.claude/scripts/tick.ts:*)",
+      "Bash(bun ~/.claude/scripts/unit-id.ts:*)",
       "Bash(bun ~/.claude/scripts/scaffold-ai-assistance.ts:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",

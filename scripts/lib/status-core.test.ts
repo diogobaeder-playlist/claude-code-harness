@@ -4,22 +4,24 @@ import {
   deriveProject,
   doneWhenProgress,
   hasOpenFixList,
+  headerField,
   parseOutline,
-  reconcileCounter,
   renderStatus,
+  resolveUnit,
   section,
   taskType,
   verdict,
   type DashInput,
   type ProjectInput,
   type SprintInput,
+  type UnitStatus,
 } from "./status-core";
 
 // ── fixtures ───────────────────────────────────────────────────────────
-const sprintMd = (phases: string[]) => `# Sprint: Demo
+const sprintMd = (phases: string[], header = "") => `# Sprint: Demo
 
 **Status**: 🔄 In Progress
-
+${header}
 ## Phase outline
 
 ${phases.map((p, i) => `${i + 1}. **${p}** — does a thing.`).join("\n")}
@@ -64,26 +66,38 @@ const scenariosMd = (checked: number, total: number) => {
   return `# Scenarios\n\n## Happy paths\n\n${lines.join("\n")}\n`;
 };
 
-const project = (sprints: SprintInput[], existingStatusMd?: string, dashes?: DashInput[]): ProjectInput => ({
+const dashMd = (tasks: string[], reviewVerdict?: string, header = "") =>
+  phaseMd(tasks, reviewVerdict)
+    .replace("## Phase review notes", "## Dash review notes")
+    .replace("**Status**: 🔄 In Progress\n", `**Status**: 🔄 In Progress\n${header}`);
+
+const project = (sprints: SprintInput[], dashes?: DashInput[], extra: Partial<ProjectInput> = {}): ProjectInput => ({
   name: "Demo",
   sprints,
   dashes,
-  existingStatusMd,
-  today: "2026-07-13",
+  ...extra,
 });
 
-const dashMd = (tasks: string[], reviewVerdict?: string) =>
-  phaseMd(tasks, reviewVerdict).replace("## Phase review notes", "## Dash review notes");
+const unitOf = (s: SprintInput): UnitStatus => deriveProject(project([s])).units[0];
+const dashUnitOf = (d: DashInput): UnitStatus => deriveProject(project([], [d])).units[0];
 
-// A sprint parked at G3 (phase approved, more phases to go) — a dash may run.
-const sprintAtG3: SprintInput = { dir: "0001-demo", sprintMd: sprintMd(["phase-01-a", "phase-02-b"]),
-  phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"),
-    tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] };
+const approvedTask = { dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) };
 
-// A sprint whose phase is mid-build.
-const sprintMidBuild: SprintInput = { dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+const completeSprint = (dir: string, header = ""): SprintInput => ({ dir, sprintMd: sprintMd(["phase-01-a"], header),
+  phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"), tasks: [approvedTask] }] });
+
+const midBuildSprint = (dir: string, header = ""): SprintInput => ({ dir, sprintMd: sprintMd(["phase-01-a"], header),
   phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-    tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(1, 3) }] }] };
+    tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(1, 3) }] }] });
+
+const plannedSprint = (dir: string, header = ""): SprintInput =>
+  ({ dir, sprintMd: sprintMd(["phase-01-a"], header), phases: [] });
+
+const approvedDash = (dir: string, header = ""): DashInput =>
+  ({ dir, dashMd: dashMd(["task-01-x"], "APPROVE", header), tasks: [approvedTask] });
+
+const plannedDash = (dir: string, header = ""): DashInput =>
+  ({ dir, dashMd: dashMd(["task-01-x"], undefined, header), tasks: [] });
 
 // ── parse helpers ──────────────────────────────────────────────────────
 describe("parse helpers", () => {
@@ -176,297 +190,396 @@ describe("parse helpers", () => {
       "**p2** — y",
     ]);
   });
+  test("headerField reads a set value", () => {
+    expect(headerField("**Owner**: Diogo Baeder\n", "Owner")).toBe("Diogo Baeder");
+  });
+  test.each(["—", "-", "", "<name>", "[git user]"])("headerField treats %p as unset", (v) => {
+    expect(headerField(`**Owner**: ${v}\n`, "Owner")).toBeUndefined();
+  });
+  test("headerField: an empty field does not swallow the next line", () => {
+    expect(headerField("**Owner**:\n**Roadmap entry**: Billing", "Owner")).toBeUndefined();
+  });
 });
 
-// ── stage derivation ─────────────────────────────────────────────────────
-describe("deriveProject stages", () => {
-  test("no sprints → idle", () => {
-    const m = deriveProject(project([]));
-    expect(m.stage).toBe("idle");
-    expect(m.nextSprintNumber).toBe(1);
-    expect(m.sprint).toBe("—");
-  });
-
+// ── per-unit stage derivation (sprints) ──────────────────────────────────
+describe("sprint stages", () => {
   test("sprint with no phases → sprint-planning", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]), phases: [] }]));
-    expect(m.stage).toBe("sprint-planning");
-    expect(m.nextSprintNumber).toBe(2);
-    expect(m.upcoming.length).toBe(1);
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]), phases: [] });
+    expect(u.stage).toBe("sprint-planning");
+    expect(u.closed).toBe(false);
+    expect(u.upcoming.length).toBe(1);
   });
 
   test("phase with no tasks → phase-planning", () => {
-    const m = deriveProject(
-      project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-        phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]), tasks: [] }] }]),
-    );
-    expect(m.stage).toBe("phase-planning");
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]), tasks: [] }] });
+    expect(u.stage).toBe("phase-planning");
   });
 
   test("tdd task, no scenarios.md → scenarios-design", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd") }] }] }]));
-    expect(m.stage).toBe("scenarios-design");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd") }] }] });
+    expect(u.stage).toBe("scenarios-design");
   });
 
   test("tdd task, scenarios partially green → tdd", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(1, 3) }] }] }]));
-    expect(m.stage).toBe("tdd");
-    expect(m.nextAction).toContain("1/3");
+    const u = unitOf(midBuildSprint("0001-demo"));
+    expect(u.stage).toBe("tdd");
+    expect(u.phase).toBe("phase-01-a");
+    expect(u.task).toBe("task-01-x");
+    expect(u.nextAction).toContain("1/3");
   });
 
   test("tdd task, all scenarios green, no verdict → task-review", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("task-review");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(3, 3) }] }] });
+    expect(u.stage).toBe("task-review");
   });
 
   test("validator task, checklist not green → validation", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, "- [ ] docker compose config") }] }] }]));
-    expect(m.stage).toBe("validation");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, "- [ ] docker compose config") }] }] });
+    expect(u.stage).toBe("validation");
   });
 
   test("validator task, checklist green → task-review", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, "- [x] docker compose config") }] }] }]));
-    expect(m.stage).toBe("task-review");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, "- [x] docker compose config") }] }] });
+    expect(u.stage).toBe("task-review");
+  });
+
+  test("validator task, checklist green but review line unticked → task-review", () => {
+    const doneWhen = "- [x] docker compose config\n- [ ] Task review completed by `task-reviewer`.";
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, doneWhen) }] }] });
+    expect(u.stage).toBe("task-review");
   });
 
   test("task REWORK → rework", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "REWORK"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("rework");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "REWORK"), scenariosMd: scenariosMd(3, 3) }] }] });
+    expect(u.stage).toBe("rework");
   });
 
   test("task APPROVE WITH FIXES + open fix-list → post-review-fixes", () => {
     const md = taskMd("tdd", "APPROVE WITH FIXES") +
       "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [ ] a.ts:1 — fix\n";
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]),
-        tasks: [{ dir: "task-01-x", taskMd: md, scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("post-review-fixes");
+        tasks: [{ dir: "task-01-x", taskMd: md, scenariosMd: scenariosMd(3, 3) }] }] });
+    expect(u.stage).toBe("post-review-fixes");
   });
 
   test("task APPROVE WITH FIXES without any fix-list section → task-review, bookkeeping warning", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE WITH FIXES"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("task-review");
-    expect(m.nextAction).toContain("without a fix-list");
+        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE WITH FIXES"), scenariosMd: scenariosMd(3, 3) }] }] });
+    expect(u.stage).toBe("task-review");
+    expect(u.nextAction).toContain("without a fix-list");
   });
 
   test("task APPROVE WITH FIXES + fully ticked fix-list → task-review (re-review pending)", () => {
     const md = taskMd("tdd", "APPROVE WITH FIXES") +
       "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix\n";
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: md, scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("task-review");
-    expect(m.nextAction).toContain("re-review");
-  });
-
-  test("validator task, checklist green but review line unticked → task-review", () => {
-    const doneWhen = "- [x] docker compose config\n- [ ] Task review completed by `task-reviewer`.";
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("validator", undefined, doneWhen) }] }] }]));
-    expect(m.stage).toBe("task-review");
+        tasks: [{ dir: "task-01-x", taskMd: md, scenariosMd: scenariosMd(3, 3) }] }] });
+    expect(u.stage).toBe("task-review");
+    expect(u.nextAction).toContain("re-review");
   });
 
   test("phase APPROVE WITH FIXES + fully ticked fix-list → phase-review (re-review pending)", () => {
     const pMd = phaseMd(["task-01-x"], "APPROVE WITH FIXES") +
       "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [x] a.ts:1 — fix\n";
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: pMd,
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("phase-review");
-    expect(m.nextAction).toContain("re-review");
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: pMd, tasks: [approvedTask] }] });
+    expect(u.stage).toBe("phase-review");
+    expect(u.nextAction).toContain("re-review");
   });
 
   test("task APPROVE with more outline tasks → task-planning (next)", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
       phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x", "task-02-y", "task-03-z"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("task-planning");
-    expect(m.upcoming.length).toBe(2);
-    expect(m.completed.length).toBe(1);
+        tasks: [approvedTask] }] });
+    expect(u.stage).toBe("task-planning");
+    expect(u.upcoming.length).toBe(2);
+    expect(u.completed.length).toBe(1);
   });
 
   test("all tasks done, no phase verdict → phase-review", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("phase-review");
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]), tasks: [approvedTask] }] });
+    expect(u.stage).toBe("phase-review");
+    expect(u.closed).toBe(false);
   });
 
-  test("phase APPROVE, more phases remain → phase-review (→ G3)", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a", "phase-02-b"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("phase-review");
-    expect(m.nextAction).toContain("next phase");
-    expect(m.upcoming.length).toBe(1);
+  test("phase APPROVE, more phases remain → phase-review (→ G3), still open", () => {
+    const u = unitOf({ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a", "phase-02-b"]),
+      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"), tasks: [approvedTask] }] });
+    expect(u.stage).toBe("phase-review");
+    expect(u.closed).toBe(false);
+    expect(u.nextAction).toContain("next phase");
+    expect(u.upcoming.length).toBe(1);
   });
 
-  test("phase APPROVE, all phases done → sprint-complete", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"], "APPROVE"),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }] }]));
-    expect(m.stage).toBe("sprint-complete");
-    expect(m.nextAction).toContain("0002");
+  test("phase APPROVE, all phases done → sprint-complete, closed", () => {
+    const u = unitOf(completeSprint("0001-demo"));
+    expect(u.stage).toBe("sprint-complete");
+    expect(u.closed).toBe(true);
   });
 });
 
-// ── dashes ─────────────────────────────────────────────────────────────
-describe("deriveProject dashes", () => {
-  test("no dashes → sprint view, dash state none", () => {
-    const m = deriveProject(project([sprintAtG3]));
-    expect(m.stage).toBe("phase-review");
-    expect(m.dash).toBe("—");
-    expect(m.dashState).toBe("none");
-    expect(m.sprintAtGate).toBe(true);
-    expect(m.nextDashNumber).toBe(1);
-  });
-
-  test("phase mid-build → sprint not at gate", () => {
-    expect(deriveProject(project([sprintMidBuild])).sprintAtGate).toBe(false);
-  });
-
-  test("phase planned but unbuilt (G2) → sprint at gate", () => {
-    const m = deriveProject(project([{ dir: "0001-demo", sprintMd: sprintMd(["phase-01-a"]),
-      phases: [{ dir: "phase-01-a", phaseMd: phaseMd(["task-01-x"]), tasks: [] }] }]));
-    expect(m.sprintAtGate).toBe(true);
-  });
-
-  test("dash planned, sprint at gate → dash-planning focus", () => {
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]), tasks: [] }]));
-    expect(m.stage).toBe("dash-planning");
-    expect(m.dash).toBe("0001-fix");
-    expect(m.dashState).toBe("planned");
-    expect(m.nextAction).toContain("/build-dash");
-    expect(m.upcoming.length).toBe(2);
-    expect(m.nextDashNumber).toBe(2);
-  });
-
-  test("dash planned with no sprints at all → dash-planning focus", () => {
-    const m = deriveProject(project([], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]));
-    expect(m.stage).toBe("dash-planning");
-  });
-
-  test("dash planned while a phase is mid-build → sprint keeps the focus", () => {
-    const m = deriveProject(project([sprintMidBuild], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]));
-    expect(m.stage).toBe("tdd");
-    expect(m.dashState).toBe("planned");
-    expect(m.inProgress[0]).toContain("phase-01-a");
+// ── per-unit stage derivation (dashes) ───────────────────────────────────
+describe("dash stages", () => {
+  test("dash planned, no tasks → dash-planning", () => {
+    const u = dashUnitOf({ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]), tasks: [] });
+    expect(u.stage).toBe("dash-planning");
+    expect(u.nextAction).toContain("/build-dash");
+    expect(u.upcoming.length).toBe(2);
   });
 
   test("dash mid-TDD → tdd", () => {
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(2, 4) }] }]));
-    expect(m.stage).toBe("tdd");
-    expect(m.task).toBe("task-01-x");
-    expect(m.nextAction).toContain("2/4");
+    const u = dashUnitOf({ dir: "0001-fix", dashMd: dashMd(["task-01-x"]),
+      tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd"), scenariosMd: scenariosMd(2, 4) }] });
+    expect(u.stage).toBe("tdd");
+    expect(u.task).toBe("task-01-x");
+    expect(u.phase).toBe("—");
+    expect(u.nextAction).toContain("2/4");
   });
 
   test("dash task REWORK → rework with dash-scoped paths and commands", () => {
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "REWORK"), scenariosMd: scenariosMd(3, 3) }] }]));
-    expect(m.stage).toBe("rework");
-    expect(m.dashState).toBe("open");
-    expect(m.nextAction).toContain("/build-dash");
-    expect(m.inProgress[0]).toBe("dashes/0001-fix/task-01-x — rework");
-    expect(m.phase).toBe("phase-01-a");
+    const u = dashUnitOf({ dir: "0001-fix", dashMd: dashMd(["task-01-x", "task-02-y"]),
+      tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "REWORK"), scenariosMd: scenariosMd(3, 3) }] });
+    expect(u.stage).toBe("rework");
+    expect(u.nextAction).toContain("/build-dash");
+    expect(u.inProgress[0]).toBe("dashes/0001-fix/task-01-x — rework");
   });
 
   test("dash tasks all closed, no verdict → dash-review", () => {
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
-    expect(m.stage).toBe("dash-review");
-    expect(m.nextAction).toContain("dash review");
-    expect(m.completed).toEqual(["dashes/0001-fix/task-01-x — ✅"]);
+    const u = dashUnitOf({ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [approvedTask] });
+    expect(u.stage).toBe("dash-review");
+    expect(u.nextAction).toContain("dash review");
+    expect(u.completed).toEqual(["dashes/0001-fix/task-01-x — ✅"]);
   });
 
   test("dash fix-list open → post-review-fixes via /build-dash", () => {
     const dMd = dashMd(["task-01-x"], "APPROVE WITH FIXES") +
       "\n## Fix-list (verdict: APPROVE WITH FIXES)\n- [ ] a.ts:1 — fix\n";
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dMd,
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
-    expect(m.stage).toBe("post-review-fixes");
-    expect(m.nextAction).toContain("dash fix-list");
+    const u = dashUnitOf({ dir: "0001-fix", dashMd: dMd, tasks: [approvedTask] });
+    expect(u.stage).toBe("post-review-fixes");
+    expect(u.nextAction).toContain("dash fix-list");
   });
 
-  test("approved dash → falls back to the sprint view, listed as done", () => {
-    const m = deriveProject(project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"], "APPROVE"),
-        tasks: [{ dir: "task-01-x", taskMd: taskMd("tdd", "APPROVE"), scenariosMd: scenariosMd(3, 3) }] }]));
-    expect(m.stage).toBe("phase-review");
-    expect(m.dash).toBe("—");
-    expect(m.dashState).toBe("none");
-    expect(m.dashStatus).toEqual(["0001-fix — ✅ (1/1 tasks planned, approved)"]);
+  test("approved dash → dash-complete, closed", () => {
+    const u = dashUnitOf(approvedDash("0001-fix"));
+    expect(u.stage).toBe("dash-complete");
+    expect(u.closed).toBe(true);
+  });
+});
+
+// ── project model ────────────────────────────────────────────────────────
+describe("deriveProject", () => {
+  test("derives every sprint and dash independently, refs by kind", () => {
+    const m = deriveProject(project(
+      [midBuildSprint("0001-old"), plannedSprint("202612041530-new")],
+      [plannedDash("202612011200-fix")],
+    ));
+    expect(m.units.map((u) => [u.ref, u.stage])).toEqual([
+      ["sprints/0001-old", "tdd"],
+      ["dashes/202612011200-fix", "dash-planning"],
+      ["sprints/202612041530-new", "sprint-planning"],
+    ]);
   });
 
-  test("renders the Dash line and section", () => {
-    const input = project([sprintAtG3], undefined,
-      [{ dir: "0001-fix", dashMd: dashMd(["task-01-x"]), tasks: [] }]);
-    const out = renderStatus(input, deriveProject(input));
-    expect(out).toContain("**Dash**: 0001-fix");
-    expect(out).toContain("## Dash status\n\n- 0001-fix — ❌ (0/1 tasks planned)");
+  test("open lists only non-closed units, ascending by dir name across kinds", () => {
+    const m = deriveProject(project(
+      [completeSprint("0001-done"), plannedSprint("202612041530-b")],
+      [approvedDash("0001-fix"), plannedDash("202612041200-a")],
+    ));
+    expect(m.open.map((u) => u.ref)).toEqual(["dashes/202612041200-a", "sprints/202612041530-b"]);
+  });
+
+  test("parses Owner, Roadmap entry and Learnings read from the unit headers", () => {
+    const header = "**Owner**: Diogo\n**Roadmap entry**: Billing export\n" +
+      "**Learnings read**: sprints/0001-a, ai-assistance/dashes/0002-b/\n";
+    const m = deriveProject(project([plannedSprint("202612041530-s", header)],
+      [plannedDash("202612041531-d", "**Owner**: Ana\n")]));
+    const [s, d] = m.units;
+    expect(s.owner).toBe("Diogo");
+    expect(s.roadmapEntry).toBe("Billing export");
+    expect(s.learningsRead).toEqual(["sprints/0001-a", "dashes/0002-b"]);
+    expect(d.owner).toBe("Ana");
+  });
+
+  test("nothing open → project next action is to plan a sprint or a dash", () => {
+    const m = deriveProject(project([completeSprint("0001-done")]));
+    expect(m.open).toEqual([]);
+    expect(m.nextAction).toBe("Plan a sprint (/plan-sprint <roadmap entry>) or a dash (/plan-dash <goal>)");
+  });
+
+  test("tooling placeholder → warning, and it takes precedence as the project next action", () => {
+    const toolingMd = "## Key commands\n\n- **Quality gate:** `<command>` — runs lint.\n";
+    const m = deriveProject(project([], [], { toolingMd }));
+    const message = "fill in project/standards/tooling.md — the quality gate is still a placeholder";
+    expect(m.warnings).toContain(message);
+    expect(m.nextAction).toBe(message);
+  });
+
+  test("filled-in tooling → no warning", () => {
+    const toolingMd = "- **Quality gate:** `just check` — runs lint.\n";
+    expect(deriveProject(project([], [], { toolingMd })).warnings).toEqual([]);
+  });
+
+  test("a leftover STATUS.md → warning", () => {
+    const m = deriveProject(project([], [], { statusMdExists: true }));
+    expect(m.warnings).toEqual(["STATUS.md is no longer generated — remove it (scaffold --upgrade does)"]);
+  });
+
+  test("keeps the sprint and dash one-liners", () => {
+    const m = deriveProject(project([completeSprint("0001-done")], [plannedDash("0001-fix")]));
+    expect(m.sprintStatus).toEqual(["0001-done — ✅ (1/1 phases planned, 1 approved)"]);
+    expect(m.dashStatus).toEqual(["0001-fix — ❌ (0/1 tasks planned)"]);
+  });
+});
+
+describe("roadmap claims", () => {
+  test("groups sprints by entry (trimmed, case-insensitive) with open/closed state", () => {
+    const m = deriveProject(project([
+      completeSprint("0001-a", "**Roadmap entry**: Billing export \n"),
+      plannedSprint("202612041530-b", "**Roadmap entry**: billing EXPORT\n"),
+      plannedSprint("202612041531-c", "**Roadmap entry**: Search\n"),
+      plannedSprint("202612041532-d", "**Roadmap entry**: —\n"),
+    ]));
+    expect(m.roadmapClaims).toEqual([
+      { entry: "Billing export", sprints: [
+        { ref: "sprints/0001-a", closed: true },
+        { ref: "sprints/202612041530-b", closed: false },
+      ] },
+      { entry: "Search", sprints: [{ ref: "sprints/202612041531-c", closed: false }] },
+    ]);
+  });
+
+  test("the same entry on two sprints → a warning naming both", () => {
+    const m = deriveProject(project([
+      plannedSprint("202612041530-a", "**Roadmap entry**: Search\n"),
+      plannedSprint("202612041531-b", "**Roadmap entry**: search\n"),
+    ]));
+    expect(m.warnings).toEqual([
+      'roadmap entry "Search" is claimed by 2 sprints: sprints/202612041530-a, sprints/202612041531-b',
+    ]);
+  });
+});
+
+describe("unread learnings", () => {
+  test("lists closed units no unit has recorded as read; open units never count", () => {
+    const m = deriveProject(project(
+      [completeSprint("202612011200-a"), midBuildSprint("202612021200-b", "**Learnings read**: dashes/202612011300-d\n")],
+      [approvedDash("202612011300-d"), approvedDash("202612011400-e")],
+    ));
+    expect(m.unreadLearnings).toEqual([
+      "ai-assistance/sprints/202612011200-a/learnings.md",
+      "ai-assistance/dashes/202612011400-e/learnings.md",
+    ]);
+  });
+
+  test("legacy: a legacy sprint followed by a later legacy sprint counts as read", () => {
+    const m = deriveProject(project([completeSprint("0001-a"), completeSprint("0002-b")]));
+    expect(m.unreadLearnings).toEqual(["ai-assistance/sprints/0002-b/learnings.md"]);
+  });
+
+  test("legacy: a timestamped sprint does not mark the last legacy sprint as read", () => {
+    const m = deriveProject(project([completeSprint("0001-a"), plannedSprint("202612041530-b")]));
+    expect(m.unreadLearnings).toEqual(["ai-assistance/sprints/0001-a/learnings.md"]);
+  });
+
+  test("legacy: 'Dash learnings read through' covers legacy dashes up to its number", () => {
+    const m = deriveProject(project(
+      [plannedSprint("0003-s", "**Dash learnings read through**: 0002\n")],
+      [approvedDash("0001-a"), approvedDash("0002-b"), approvedDash("0003-c")],
+    ));
+    expect(m.unreadLearnings).toEqual(["ai-assistance/dashes/0003-c/learnings.md"]);
   });
 });
 
 // ── rendering ──────────────────────────────────────────────────────────
 describe("renderStatus", () => {
-  test("preserves the Notes section verbatim", () => {
-    const existing = `# Demo — Status\n\n**Stage**: idle\n\n## Notes\n\n- keep me exactly\n- and me`;
-    const m = deriveProject(project([], existing));
-    const out = renderStatus(project([], existing), m);
-    expect(out).toContain("- keep me exactly\n- and me");
-    expect(out).toContain("# Demo — Status");
-    expect(out).toContain("**Stage**: idle");
+  const input = project(
+    [completeSprint("0001-done"), midBuildSprint("202612041530-foo", "**Owner**: Diogo\n**Roadmap entry**: Search\n")],
+    [plannedDash("202612041600-fix")],
+  );
+  const model = deriveProject(input);
+  const out = renderStatus(input, model);
+
+  test("lists each open unit on one line with stage, owner, position and next action", () => {
+    expect(out).toContain(
+      "## Open units\n\n" +
+      "- sprints/202612041530-foo — tdd — owner: Diogo — phase-01-a/task-01-x — next: Run the TDD loop (1/3 scenarios green)\n" +
+      "- dashes/202612041600-fix — dash-planning — next: Review the dash plan and Behavior outline, then run /build-dash\n",
+    );
   });
 
-  test("uses default Notes when none exist", () => {
-    const m = deriveProject(project([]));
-    const out = renderStatus(project([]), m);
-    expect(out).toContain("## Notes");
-    expect(out).toContain("preserved verbatim");
+  test("renders a block per open unit and none for closed ones", () => {
+    expect(out).toContain(
+      "## sprints/202612041530-foo\n\n**Stage**: tdd\n**Phase**: phase-01-a\n**Task**: task-01-x\n" +
+      "**Owner**: Diogo\n**Roadmap entry**: Search\n**Next action**: Run the TDD loop (1/3 scenarios green)\n\n" +
+      "### Completed\n\n- (nothing yet)\n\n### In progress\n\n- 202612041530-foo/phase-01-a/task-01-x — tdd",
+    );
+    expect(out).toContain("## dashes/202612041600-fix\n\n**Stage**: dash-planning\n**Task**: —\n**Owner**: —\n");
+    expect(out).not.toContain("## sprints/0001-done");
+  });
+
+  test("renders the project-wide sections", () => {
+    expect(out.startsWith("# Demo — Status\n\n## Open units")).toBe(true);
+    expect(out).toContain("## Sprint status\n\n- 0001-done — ✅");
+    expect(out).toContain("## Dash status\n\n- 202612041600-fix — ❌ (0/1 tasks planned)");
+    expect(out).toContain("## Roadmap claims\n\n- Search — sprints/202612041530-foo (open)");
+    expect(out).toContain("## Unread learnings\n\n- ai-assistance/sprints/0001-done/learnings.md");
+    expect(out).toContain("## Warnings\n\n- (none)\n");
+  });
+
+  test("nothing open → a (none) line carrying the project next action", () => {
+    const empty = project([]);
+    expect(renderStatus(empty, deriveProject(empty))).toContain(
+      "## Open units\n\n- (none) — next: Plan a sprint (/plan-sprint <roadmap entry>) or a dash (/plan-dash <goal>)",
+    );
+  });
+
+  test("with a unit ref → only that unit's block, closed units included", () => {
+    const block = renderStatus(input, model, "sprints/0001-done");
+    expect(block.startsWith("## sprints/0001-done\n\n**Stage**: sprint-complete")).toBe(true);
+    expect(block).not.toContain("## Open units");
+    expect(block).not.toContain("202612041530-foo");
+  });
+
+  test("an unknown unit ref throws", () => {
+    expect(() => renderStatus(input, model, "sprints/9999-nope")).toThrow('unknown unit "sprints/9999-nope"');
   });
 });
 
-// ── counter ────────────────────────────────────────────────────────────
-describe("reconcileCounter", () => {
-  const readme = "# Sprints\n\n## Next sprint number\n\n**Next**: `0001`\n";
-  test("updates when behind", () => {
-    const r = reconcileCounter(readme, 2);
-    expect(r.changed).toBe(true);
-    expect(r.content).toContain("**Next**: `0002`");
-    expect(r.from).toBe("0001");
-    expect(r.to).toBe("0002");
+describe("resolveUnit", () => {
+  const { units } = deriveProject(project([plannedSprint("202612041530-foo"), plannedSprint("0001-same")],
+    [plannedDash("0001-same")]));
+
+  test.each([
+    "sprints/202612041530-foo",
+    "ai-assistance/sprints/202612041530-foo",
+    "sprints/202612041530-foo/",
+    "202612041530-foo",
+  ])("accepts %p", (ref) => {
+    expect(resolveUnit(units, ref).ref).toBe("sprints/202612041530-foo");
   });
-  test("idempotent when already correct", () => {
-    expect(reconcileCounter(readme, 1).changed).toBe(false);
+
+  test("a bare dir shared by a sprint and a dash is ambiguous", () => {
+    expect(() => resolveUnit(units, "0001-same")).toThrow("ambiguous");
   });
-  test("monotonic: never regresses a counter ahead of disk", () => {
-    const ahead = "# Sprints\n\n## Next sprint number\n\n**Next**: `0005`\n";
-    const r = reconcileCounter(ahead, 2);
-    expect(r.changed).toBe(false);
-    expect(r.content).toContain("**Next**: `0005`");
-  });
-  test("no counter line → no change", () => {
-    expect(reconcileCounter("# Sprints\nno counter", 3).changed).toBe(false);
+
+  test("the kind-qualified ref disambiguates", () => {
+    expect(resolveUnit(units, "dashes/0001-same").kind).toBe("dash");
   });
 });

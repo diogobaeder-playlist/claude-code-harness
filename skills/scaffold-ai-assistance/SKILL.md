@@ -40,19 +40,21 @@ to create or upgrade that tree — never hand-write or hand-copy the files.
    bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-dir> --upgrade --dry-run
    ```
 
-   The script adds every seed file the project lacks and overwrites only the
-   harness-owned `workflow/` files; project content (`project/`, `sprints/`, counters,
-   `STATUS.md`) is never overwritten. Relay the plan.
-2. If the plan updates `workflow/` files, warn that any project-specific customisation in
+   The script adds every seed file the project lacks, overwrites only the harness-owned
+   files (`workflow/`, `sprints/README.md`, `dashes/README.md`), and removes a legacy
+   `STATUS.md` (no longer generated); other project content (`project/`, unit dirs) is
+   never overwritten. Relay the plan.
+2. If the plan updates harness-owned files, warn that any project-specific customisation in
    them will be replaced, and get the user's go-ahead. Then apply:
 
    ```bash
    bun ~/.claude/scripts/scaffold-ai-assistance.ts <target-dir> --upgrade
    ```
 
-3. Run `bun ~/.claude/scripts/status.ts <target-dir>` to regenerate `STATUS.md` in the
-   current format, then tell the user to review `git diff -- ai-assistance/` and commit.
-   Relay the *Kept* list as files they may want to compare against the seed by hand.
+3. Relay any STATUS.md *Notes* the script printed — the user relocates them by hand. Run
+   `bun ~/.claude/scripts/status.ts <target-dir>` and relay its *Warnings*, then tell the
+   user to review `git diff -- ai-assistance/` and commit. Relay the *Kept* list as files
+   they may want to compare against the seed by hand.
 
 ## Errors
 

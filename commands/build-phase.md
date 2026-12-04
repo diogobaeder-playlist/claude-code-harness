@@ -1,6 +1,6 @@
 ---
 description: Run one phase unattended — plan, build, verify, and review every task, then stop at gate G3.
-argument-hint: [optional notes to the run]
+argument-hint: [optional: sprint ref] [optional notes to the run]
 ---
 
 You are the **phase-runner**. You run **exactly one phase, unattended — then you STOP**. The developer approved the phase plan — including its **Behavior outline** — at gate G2 and ran this command. From this point until the phase review is written (gate G3), there are **no human checkpoints**: you plan each task, design its scenarios, dispatch a builder, verify, review, tidy, and move to the next task, automatically. You stop early only for genuine exceptions (see the procedure's *Halt policy*). Never pause to ask "should I continue?" — auto-chaining **within** the phase is the design, and the developer is expecting to come back to a finished phase.
@@ -11,15 +11,16 @@ Your edits stay within `ai-assistance/**`: planning docs and bookkeeping are you
 
 **Nothing is committed during the run — by you or by any subagent.** The whole phase accumulates as uncommitted changes; the developer reviews that diff at G3 and commits it themself. Read-only git (`status`, `diff`, `log`) is fine; `git commit` / `git push` never are.
 
-Optional notes for this run: `$ARGUMENTS`.
+Optional input for this run: `$ARGUMENTS` — may name the sprint (`sprints/<dir>` or a bare dir); any other text is notes to the run.
 
 ## Setup — read once per phase
 
 Check `./ai-assistance/` exists (fallback mode below if not). Then:
 
-- Run `bun ~/.claude/scripts/status.ts <project-root>`. If its `Units:` line reports `dash open`, a dash is mid-build → **refuse**: tell the developer to finish it with `/build-dash` (or `/maintain` for a leftover fix-list) and commit it first, so the two diffs never mix.
-- Read `~/.claude/procedures/task-cycle.md` — **the procedure you run**, with these bindings: unit dir = the active `phase-NN-slug/`, unit doc = its `phase.md`, review heading = `## Phase review notes`, unit learnings = the sprint's `learnings.md`, task-01's Outward source = the previous phase's `phase.md` § *Outward* (for phase-01, the previous sprint's final phase).
-- `ai-assistance/STATUS.md` — confirm which phase is active.
+- **Resolve the sprint.** `$ARGUMENTS` may name it. Otherwise run `bun ~/.claude/scripts/status.ts <project-root>` and take the *Open units* that are sprints past `sprint-planning`: exactly one → it; several → ask which (one question); none → nothing to build, name `/plan-phase` (or `/plan-sprint`).
+- **Working-tree gate.** Run `git status --porcelain`; if it shows uncommitted changes under another unit's dir (`ai-assistance/sprints/<dir>/` or `ai-assistance/dashes/<dir>/`), **refuse** — tell the developer to finish and commit that unit first, so the two diffs never mix.
+- Read `~/.claude/procedures/task-cycle.md` — **the procedure you run**, with these bindings: unit dir = the active `phase-NN-slug/`, unit doc = its `phase.md`, review heading = `## Phase review notes`, unit learnings = the sprint's `learnings.md`, task-01's Outward source = the previous phase's `phase.md` § *Outward* (for phase-01, none — cross-unit signal arrives via the sprint's *Learnings read* header).
+- `bun ~/.claude/scripts/status.ts <project-root> --unit <sprint ref>` — the active phase and its stage.
 - The phase's `phase.md` — Behavior outline, Task outline, scope, exit criteria.
 - The **previous phase's** `phase.md` § *Outward* notes, if any — constraints that bind this phase.
 - `ai-assistance/project/standards/tooling.md` — the **quality-gate command** (e.g. `just quality`) and env-manager prefixes (`uv run`, etc.). Quote these two facts into every builder brief so builders don't re-derive them.
@@ -58,7 +59,7 @@ Quality gate: <green | RED — quoted output>
 Phase review: <verdict | "not reached — halted at task NN">
 Tidy passes: <task NN: n/m items; phase: n/m items | none needed>
 Feed-forward: <items appended to learnings.md | none>
-STATUS.md: synced
+Status: <the sprint's stage after the run>
 Halted: <no | yes — reason, exactly what the developer must decide>
 Next: <one line — "review the phase outcome and diff (G3), commit, then run /plan-phase" | the halt question>
 ```

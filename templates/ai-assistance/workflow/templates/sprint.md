@@ -1,7 +1,9 @@
 # Sprint: [Feature Name]
 
 **Created**: YYYY-MM-DD
-**Dash learnings read through**: NNNN (the newest dash whose `learnings.md` fed this plan; `—` if none)
+**Owner**: <`git config user.name` of whoever opened the sprint>
+**Roadmap entry**: <name of the `project/roadmap.md` entry this sprint delivers; `—` for an off-roadmap sprint>
+**Learnings read**: <comma-separated refs whose `learnings.md` fed this plan, e.g. `sprints/<dir>, dashes/<dir>`; `—` if none>
 
 > This document is **high-level only**. Do not include data models, class names, specific file paths, or test scenarios. Those belong in phase, task, and scenarios documents respectively.
 > **Keep it skimmable**: bullets, one line each; Goal and User value are one or two sentences. No background essays, no history, no restating the roadmap.

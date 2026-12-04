@@ -1,5 +1,8 @@
 # Dash: [Dash Name]
 
+**Owner**: <`git config user.name` of whoever opened the dash>
+**Learnings read**: <comma-separated refs whose `learnings.md` fed this plan, e.g. `sprints/<dir>, dashes/<dir>`; `—` if none>
+
 > A **dash** is one phase's worth of work with no sprint around it — a standalone fix, small feature, or behavior-changing refactor. This document is the last thing the developer reviews before `/build-dash` runs every task unattended — the **Behavior outline** below is the developer's steering wheel for that run.
 > Do not include specific test scenarios (→ `scenarios.md`), signatures, or names of code that does not yet exist. Tasks describe *what behavior*, not *what code shape*.
 > **Keep it skimmable**: bullets, one line each. No rationale paragraphs, no history. A decision is a short phrase.

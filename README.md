@@ -19,7 +19,8 @@ reviews the diff at the closing gate and commits.
 - `agents/` — the six subagents
 - `procedures/task-cycle.md` — the per-task cycle shared by `/build-phase` and `/build-dash`
 - `skills/scaffold-ai-assistance/` — seeds (or `--upgrade`s) a project's `ai-assistance/` tree
-- `scripts/` — `status.ts` (derive STATUS.md), `tick.ts` (checkbox bookkeeping:
+- `scripts/` — `status.ts` (print derived project status), `unit-id.ts` (timestamped
+  sprint/dash dir name), `tick.ts` (checkbox bookkeeping:
   tick / `--untick` / `--strike`), `scaffold-ai-assistance.ts`, `export-bundle.ts`,
   `export-plugin.ts` (regenerate the `sac` plugin) (+ `bun test` suites under `scripts/`)
 - `templates/ai-assistance/` — the language-agnostic seed the scaffold copies
@@ -45,17 +46,22 @@ or the leakage audit finds personal paths/secrets.
 1. In a project: run the `scaffold-ai-assistance` skill, then fill in
    `ai-assistance/project/standards/tooling.md` first (quality-gate command), then the
    rest of `project/`.
-2. `/plan-sprint` → review `sprint.md` (G1).
+2. `/plan-sprint <roadmap entry or description>` (a description makes an off-roadmap
+   sprint) → review `sprint.md` (G1).
 3. `/plan-phase` → review `phase.md`, edit its **Behavior outline** (G2).
 4. `/build-phase` → unattended run; at G3 review the outcome **and the uncommitted
    diff**, commit it yourself, back to step 3.
 5. Outside a sprint, for phase-sized work (3–6 tasks): `/plan-dash <what>` → edit the
    dash's Behavior outline → `/build-dash` → review the uncommitted diff and commit.
-   Smaller → `/maintain`; bigger → a sprint. A dash and a mid-build phase never overlap.
+   Smaller → `/maintain`; bigger → a sprint.
 6. `/maintain` for leftovers; `/architect` for design work.
+
+Sprints and dashes are named `<UTC YYYYMMDDHHmm>-slug`, so developers can open units
+concurrently; phase/dash planning and builds refuse while another unit's changes sit
+uncommitted in the same working tree.
 
 After a harness update, bring an existing project up to the current seed (e.g. the
 `dashes/` tree) with `bun ~/.claude/scripts/scaffold-ai-assistance.ts <project-dir> --upgrade`.
 
-`ai-assistance/STATUS.md` (regenerate: `bun ~/.claude/scripts/status.ts <project-root>`)
-always answers "where did we stop, and which command is next".
+`bun ~/.claude/scripts/status.ts <project-root> [--unit <ref>]` prints (writes nothing)
+where every open unit stopped and which command is next.

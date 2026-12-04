@@ -8,13 +8,14 @@
 //
 // Scaffold copies templates/ai-assistance/ (a genericized, language-agnostic seed)
 // into <target-project-dir>/ai-assistance/ and refuses to overwrite an existing tree.
-// Upgrade adds every seed file the project lacks and refreshes the harness-owned
-// workflow/ files; project content (project/, sprints/, counters, STATUS.md) is never
-// overwritten. --dry-run reports the same plan without writing.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+// Upgrade adds every seed file the project lacks, refreshes the harness-owned files
+// (workflow/, sprints/README.md, dashes/README.md), and removes the no-longer-generated
+// STATUS.md; other project content is never overwritten. --dry-run reports the same
+// plan without writing.
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { classify, type Action } from "./lib/upgrade-core";
+import { classify, statusNotes, type Action } from "./lib/upgrade-core";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = join(ROOT, "templates", "ai-assistance");
@@ -73,6 +74,11 @@ if (upgrade) {
     }
   }
 
+  const statusFile = join(dest, "STATUS.md");
+  const legacyStatus = existsSync(statusFile) ? readFileSync(statusFile, "utf8") : undefined;
+  if (legacyStatus !== undefined && !dryRun) rmSync(statusFile);
+  const notes = legacyStatus === undefined ? null : statusNotes(legacyStatus);
+
   const list = (label: string, items: string[]) =>
     items.length ? [`${label} (${items.length}):`, ...items.map((i) => `  ${i}`)] : [];
   console.log(
@@ -80,10 +86,18 @@ if (upgrade) {
       `${dryRun ? "Upgrade plan (dry run — nothing written)" : "Upgraded"}: ${dest}`,
       ...list(dryRun ? "Would add" : "Added", plan.add),
       ...list(dryRun ? "Would update" : "Updated", plan.update),
+      ...list(dryRun ? "Would remove (no longer generated)" : "Removed (no longer generated)", legacyStatus === undefined ? [] : ["STATUS.md"]),
       ...list("Kept — project-owned, differs from the seed (compare by hand if you want its new wording)", plan.keep),
       `Unchanged: ${plan.same.length}`,
+      ...(notes === null
+        ? []
+        : [
+            "",
+            "STATUS.md Notes — relocate these by hand (unit notes → that unit's sprint.md/dash.md; project-wide → project/roadmap.md or project/architecture.md):",
+            notes,
+          ]),
       "",
-      plan.add.length + plan.update.length === 0
+      plan.add.length + plan.update.length === 0 && legacyStatus === undefined
         ? "Already up to date — nothing to write."
         : dryRun
         ? "Re-run without --dry-run to apply."
@@ -114,7 +128,7 @@ console.log(
     "and standards/{coding,testing}.md.",
 );
 console.log(
-  "  3. Update the project name placeholders ([Project]) in STATUS.md and every file " +
+  "  3. Update the project name placeholders ([Project]) in every file " +
     "under project/ (including standards/).",
 );
 console.log(

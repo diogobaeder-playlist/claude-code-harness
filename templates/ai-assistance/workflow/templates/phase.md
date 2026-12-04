@@ -1,6 +1,6 @@
 # Phase: [Phase Name]
 
-**Sprint**: `sprints/NNNN-slug/sprint.md`
+**Sprint**: `sprints/<id>-slug/sprint.md`
 
 > This document describes **one application layer's contribution to the sprint**. It is the
 > last thing the developer reviews (gate G2) before the phase-runner runs every task
